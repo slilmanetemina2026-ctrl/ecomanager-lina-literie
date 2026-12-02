@@ -1,0 +1,9 @@
+node_modules
+.next
+out
+data/*.json
+.env
+.env.local
+*.log
+algeria-cities.json
+tsconfig.tsbuildinfo

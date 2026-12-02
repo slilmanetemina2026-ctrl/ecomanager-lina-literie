@@ -1,0 +1,806 @@
+"use client";
+
+import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useI18n } from "@/lib/i18n";
+import { supabase } from "@/lib/supabase";
+import { ensureInitialData } from "@/lib/seed";
+import { BrandLogo } from "@/components/BrandLogo";
+import { ErpModals } from "@/components/ErpModals";
+import {
+  ShoppingBag,
+  Truck,
+  Package,
+  Globe,
+  Plus,
+  Printer,
+  Search,
+  Wallet,
+  UserCheck,
+  Languages,
+  RefreshCw,
+  Edit3,
+  Trash2,
+  PhoneCall,
+  MessageCircle,
+  Copy,
+  CheckCircle2,
+  XCircle,
+  ChevronDown,
+  ChevronRight,
+  FileSpreadsheet,
+  SlidersHorizontal,
+} from "lucide-react";
+
+type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
+type Status = "nouvelle" | "confirmation" | "preparation" | "dispatch" | "en_livraison" | "livree" | "retour" | "annulee";
+
+function formatWA(phone: string) {
+  const d = (phone || "").replace(/\D/g, "");
+  return d.startsWith("0") && d.length === 10 ? `213${d.slice(1)}` : d;
+}
+
+export default function EcoManagerProERP() {
+  const { lang, setLang, t } = useI18n();
+  const [role, setRole] = useState<Role>("admin");
+  const [activeTab, setActiveTab] = useState<"orders" | "couriers" | "stock" | "webhook">("orders");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [loading, setLoading] = useState(true);
+
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [colRef, setColRef] = useState("");
+  const [colPhone, setColPhone] = useState("");
+  const [colWilaya, setColWilaya] = useState("");
+  const [colCommune, setColCommune] = useState("");
+  const [colCourier, setColCourier] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+
+  const [wilayas, setWilayas] = useState<any[]>([]);
+  const [variants, setVariants] = useState<any[]>([]);
+  const [couriers, setCouriers] = useState<any[]>([]);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [settlements, setSettlements] = useState<any[]>([]);
+
+  const [webhookSecret, setWebhookSecret] = useState("lina-literie-2026");
+  const [webhookTestLoading, setWebhookTestLoading] = useState(false);
+
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<any | null>(null);
+  const [dispatchTargets, setDispatchTargets] = useState<any[]>([]);
+  const [selectedCourierId, setSelectedCourierId] = useState<string>("");
+  const [printDoc, setPrintDoc] = useState<any | null>(null);
+
+  const [showCourierModal, setShowCourierModal] = useState(false);
+  const [editingCourier, setEditingCourier] = useState<any | null>(null);
+  const [courierForm, setCourierForm] = useState({
+    kind: "interne",
+    name: "",
+    phone: "",
+    vehicle_info: "",
+    bonus_per_delivery: 300,
+    cod_commission_pct: 0,
+  });
+
+  const [showProductModal, setShowProductModal] = useState(false);
+  const [editingVariant, setEditingVariant] = useState<any | null>(null);
+  const [productForm, setProductForm] = useState({
+    name_fr: "",
+    name_ar: "",
+    category: "Literie",
+    sku: "",
+    label_fr: "Standard",
+    label_ar: "قياسي",
+    cost_price: 0,
+    sale_price: 0,
+    stock_physical: 10,
+    min_stock_alert: 3,
+  });
+
+  const [newForm, setNewForm] = useState({
+    customer_name: "",
+    customer_phone: "",
+    wilaya_code: 16,
+    commune: "",
+    address: "",
+    delivery_mode: "domicile",
+    variant_id: "",
+    quantity: 1,
+    shipping_fee: 500,
+  });
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      await ensureInitialData();
+      const [wRes, vRes, cRes, oRes, sRes] = await Promise.all([
+        supabase.from("wilayas").select("*").order("code"),
+        supabase.from("product_variants").select("*, products(id, name_fr, name_ar, category)").order("created_at", { ascending: false }),
+        supabase.from("couriers").select("*").order("created_at"),
+        supabase
+          .from("orders")
+          .select("*, wilayas(name_fr, name_ar), couriers(name, phone, kind), order_items(*, product_variants(sku, label_fr, sale_price, products(name_fr, name_ar)))")
+          .order("created_at", { ascending: false }),
+        supabase.from("courier_settlements").select("*"),
+      ]);
+
+      if (wRes.data) setWilayas(wRes.data);
+      if (vRes.data) {
+        setVariants(vRes.data);
+        if (vRes.data[0] && !newForm.variant_id) setNewForm((f) => ({ ...f, variant_id: vRes.data[0].id }));
+      }
+      if (cRes.data) {
+        setCouriers(cRes.data);
+        if (cRes.data[0] && !selectedCourierId) setSelectedCourierId(cRes.data[0].id);
+      }
+      if (oRes.data) setOrders(oRes.data);
+      if (sRes.data) setSettlements(sRes.data);
+    } finally {
+      setLoading(false);
+    }
+  }, [newForm.variant_id, selectedCourierId]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleCreateCourier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { error } = await supabase.from("couriers").insert(courierForm);
+    if (error) return alert("Erreur : " + error.message);
+    setShowCourierModal(false);
+    setCourierForm({ kind: "interne", name: "", phone: "", vehicle_info: "", bonus_per_delivery: 300, cod_commission_pct: 0 });
+    await loadAll();
+  };
+
+  const handleUpdateCourier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCourier) return;
+    const { error } = await supabase
+      .from("couriers")
+      .update({ kind: editingCourier.kind, name: editingCourier.name, phone: editingCourier.phone, vehicle_info: editingCourier.vehicle_info || "" })
+      .eq("id", editingCourier.id);
+    if (error) return alert("Erreur : " + error.message);
+    setEditingCourier(null);
+    await loadAll();
+  };
+
+  const handleDeleteCourier = async (courier: any) => {
+    if (!confirm(`Supprimer "${courier.name}" ?`)) return;
+    const { error } = await supabase.from("couriers").delete().eq("id", courier.id);
+    if (error) return alert("Impossible de supprimer ce livreur (commandes liées).");
+    await loadAll();
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { data: prod, error: prodErr } = await supabase
+      .from("products")
+      .insert({ name_fr: productForm.name_fr, name_ar: productForm.name_ar || productForm.name_fr, category: "Literie" })
+      .select()
+      .single();
+    if (prodErr || !prod) return alert("Erreur : " + prodErr?.message);
+
+    const generatedSku = productForm.sku.trim() || `LINA-${Math.floor(1000 + Math.random() * 9000)}`;
+    const { error: varErr } = await supabase.from("product_variants").insert({
+      product_id: prod.id,
+      sku: generatedSku.toUpperCase(),
+      label_fr: productForm.label_fr || "Standard",
+      label_ar: productForm.label_ar || productForm.label_fr || "قياسي",
+      cost_price: Number(productForm.cost_price),
+      sale_price: Number(productForm.sale_price),
+      stock_physical: Number(productForm.stock_physical),
+      min_stock_alert: Number(productForm.min_stock_alert),
+    });
+    if (varErr) return alert("Erreur : " + varErr.message);
+
+    setShowProductModal(false);
+    setProductForm({ name_fr: "", name_ar: "", category: "Literie", sku: "", label_fr: "Standard", label_ar: "قياسي", cost_price: 0, sale_price: 0, stock_physical: 10, min_stock_alert: 3 });
+    await loadAll();
+  };
+
+  const handleUpdateVariant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVariant) return;
+    await supabase.from("products").update({ name_fr: editingVariant.products.name_fr }).eq("id", editingVariant.products.id);
+    const { error } = await supabase
+      .from("product_variants")
+      .update({ sku: editingVariant.sku, label_fr: editingVariant.label_fr, cost_price: Number(editingVariant.cost_price), sale_price: Number(editingVariant.sale_price), stock_physical: Number(editingVariant.stock_physical) })
+      .eq("id", editingVariant.id);
+    if (error) return alert("Erreur : " + error.message);
+    setEditingVariant(null);
+    await loadAll();
+  };
+
+  const handleDeleteVariant = async (variant: any) => {
+    if (!confirm(`Supprimer "${variant.products?.name_fr}" ?`)) return;
+    const { error } = await supabase.from("product_variants").delete().eq("id", variant.id);
+    if (error) return alert("Produit déjà utilisé dans des commandes.");
+    await loadAll();
+  };
+
+  const createOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const variant = variants.find((v) => v.id === newForm.variant_id);
+    if (!variant) return;
+
+    const { data: order, error } = await supabase
+      .from("orders")
+      .insert({
+        customer_name: newForm.customer_name,
+        customer_phone: newForm.customer_phone,
+        wilaya_code: Number(newForm.wilaya_code),
+        commune: newForm.commune,
+        address: newForm.address,
+        delivery_mode: newForm.delivery_mode,
+        subtotal_amount: Number(variant.sale_price) * newForm.quantity,
+        shipping_fee: Number(newForm.shipping_fee),
+        status: "nouvelle",
+        sub_status: "En attente d'appel",
+      })
+      .select()
+      .single();
+    if (error || !order) return alert("Erreur : " + error?.message);
+
+    await supabase.from("order_items").insert({ order_id: order.id, variant_id: variant.id, quantity: newForm.quantity, unit_price: variant.sale_price, unit_cost: variant.cost_price });
+    setShowNewModal(false);
+    setNewForm({ ...newForm, customer_name: "", customer_phone: "", commune: "", address: "", quantity: 1 });
+    await loadAll();
+  };
+
+  const handleUpdateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        customer_name: editingOrder.customer_name,
+        customer_phone: editingOrder.customer_phone,
+        wilaya_code: Number(editingOrder.wilaya_code),
+        commune: editingOrder.commune,
+        address: editingOrder.address,
+        delivery_mode: editingOrder.delivery_mode,
+        shipping_fee: Number(editingOrder.shipping_fee),
+      })
+      .eq("id", editingOrder.id);
+    if (error) return alert("Erreur : " + error.message);
+    setEditingOrder(null);
+    await loadAll();
+  };
+
+  const handleDeleteOrder = async (order: any) => {
+    if (!confirm(`Supprimer ${order.reference} ?`)) return;
+    await supabase.from("order_items").delete().eq("order_id", order.id);
+    await supabase.from("order_status_history").delete().eq("order_id", order.id);
+    await supabase.from("orders").delete().eq("id", order.id);
+    setSelectedIds((prev) => prev.filter((id) => id !== order.id));
+    await loadAll();
+  };
+
+  const transitionMany = async (targets: any[], nextStatus: Status, subStatus: string, courierId?: string, reason?: string) => {
+    for (const order of targets) {
+      const payload: any = { status: nextStatus, sub_status: subStatus };
+      if (courierId) payload.courier_id = courierId;
+      if (reason) payload.cancel_or_return_reason = reason;
+      const { error } = await supabase.from("orders").update(payload).eq("id", order.id);
+      if (error) {
+        alert(`Erreur sur ${order.reference} : ${error.message}`);
+        break;
+      }
+    }
+    setSelectedIds([]);
+    await loadAll();
+  };
+
+  const counts = useMemo(() => {
+    const map: Record<string, number> = { all: orders.length, nouvelle: 0, confirmation: 0, preparation: 0, dispatch: 0, en_livraison: 0, livree: 0, retour: 0, annulee: 0 };
+    let revenue = 0;
+    for (const o of orders) {
+      if (map[o.status] !== undefined) map[o.status]++;
+      if (o.status === "livree") revenue += Number(o.total_cod || 0);
+    }
+    return { ...map, revenue } as Record<string, number>;
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    return orders.filter((o) => {
+      if (role === "confirmateur" && !["nouvelle", "confirmation"].includes(o.status)) return false;
+      if (role === "preparateur" && !["preparation", "dispatch", "retour"].includes(o.status)) return false;
+      if (role === "livreur" && !["dispatch", "en_livraison", "livree", "retour"].includes(o.status)) return false;
+      if (statusFilter !== "all" && o.status !== statusFilter) return false;
+      if (colRef && !o.reference?.toLowerCase().includes(colRef.toLowerCase())) return false;
+      if (colPhone && !o.customer_phone?.includes(colPhone)) return false;
+      if (colWilaya && String(o.wilaya_code) !== colWilaya) return false;
+      if (colCommune && !o.commune?.toLowerCase().includes(colCommune.toLowerCase())) return false;
+      if (colCourier && o.courier_id !== colCourier) return false;
+      if (globalSearch.trim()) {
+        const q = globalSearch.toLowerCase();
+        return o.reference?.toLowerCase().includes(q) || o.customer_name?.toLowerCase().includes(q) || o.customer_phone?.includes(q);
+      }
+      return true;
+    });
+  }, [orders, role, statusFilter, colRef, colPhone, colWilaya, colCommune, colCourier, globalSearch]);
+
+  const exportCSV = () => {
+    const rows = [
+      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Total COD (DZD)", "Statut", "Livreur"],
+      ...filteredOrders.map((o) => [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, o.total_cod, o.status, o.couriers?.name || "-"]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+    a.download = `ecomanager-lina-literie.csv`;
+    a.click();
+  };
+
+  const statusPill = (s: Status) => {
+    const map: Record<Status, { label: string; cls: string }> = {
+      nouvelle: { label: "Nouvelle", cls: "bg-sky-100 text-sky-800 border-sky-200" },
+      confirmation: { label: "Confirmation", cls: "bg-amber-100 text-amber-800 border-amber-200" },
+      preparation: { label: "Préparation", cls: "bg-purple-100 text-purple-800 border-purple-200" },
+      dispatch: { label: "En dispatch", cls: "bg-indigo-100 text-indigo-800 border-indigo-200" },
+      en_livraison: { label: "En livraison", cls: "bg-cyan-100 text-cyan-800 border-cyan-200" },
+      livree: { label: "Livrée", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" },
+      retour: { label: "En retour", cls: "bg-rose-100 text-rose-800 border-rose-200" },
+      annulee: { label: "Annulée", cls: "bg-slate-200 text-slate-700 border-slate-300" },
+    };
+    return map[s];
+  };
+
+  const selectedOrdersObjects = orders.filter((o) => selectedIds.includes(o.id));
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-slate-800">
+      <header className="no-print bg-[#134E4A] text-white h-14 px-4 flex items-center justify-between shadow-md z-20">
+        <div className="flex items-center gap-3">
+          <BrandLogo variant="light" className="h-9 w-auto" />
+          <div className="hidden sm:flex items-center gap-2 border-l border-teal-700 pl-3">
+            <span className="font-extrabold tracking-wide text-sm uppercase">EcoManager</span>
+            <span className="text-[10px] font-semibold bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 px-2 py-0.5 rounded-full">● Live</span>
+          </div>
+        </div>
+
+        {role === "admin" && (
+          <div className="hidden xl:flex items-center gap-5 text-xs bg-teal-950/50 px-4 py-1.5 rounded-lg border border-teal-700/60">
+            <div><span className="text-teal-300">CA Livré : </span><strong className="text-emerald-300 text-sm">{counts.revenue.toLocaleString()} DZD</strong></div>
+            <div className="h-3.5 w-px bg-teal-700" />
+            <div><span className="text-teal-300">En tournée : </span><strong className="text-white">{counts.dispatch + counts.en_livraison}</strong></div>
+            <div className="h-3.5 w-px bg-teal-700" />
+            <div><span className="text-teal-300">Retours : </span><strong className="text-rose-300">{counts.retour}</strong></div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2.5">
+          <button onClick={loadAll} className="p-1.5 bg-teal-800/80 hover:bg-teal-700 rounded-md border border-teal-600/50">
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-emerald-300" : ""}`} />
+          </button>
+          <div className="flex items-center gap-1.5 bg-teal-900/90 px-2.5 py-1 rounded-md border border-teal-700 text-xs">
+            <UserCheck className="w-3.5 h-3.5 text-emerald-300" />
+            <select value={role} onChange={(e) => { setRole(e.target.value as Role); setActiveTab("orders"); }} className="bg-transparent font-semibold text-white focus:outline-none">
+              <option value="admin" className="text-slate-900">{t.roles.admin}</option>
+              <option value="confirmateur" className="text-slate-900">{t.roles.confirmateur}</option>
+              <option value="preparateur" className="text-slate-900">{t.roles.preparateur}</option>
+              <option value="livreur" className="text-slate-900">{t.roles.livreur}</option>
+            </select>
+          </div>
+          <button onClick={() => setLang(lang === "fr" ? "ar" : "fr")} className="flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-2.5 py-1 rounded-md text-xs">
+            <Languages className="w-3.5 h-3.5" /> {lang === "fr" ? "AR" : "FR"}
+          </button>
+        </div>
+      </header>
+
+      <div className="no-print flex-1 flex">
+        <aside className="w-16 md:w-52 bg-white border-r border-slate-200 flex flex-col justify-between py-3 shrink-0">
+          <nav className="space-y-1 px-2">
+            <button onClick={() => setActiveTab("orders")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "orders" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
+              <ShoppingBag className="w-4 h-4 shrink-0 text-teal-700" />
+              <span className="hidden md:inline truncate">Commandes</span>
+              <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{counts.all}</span>
+            </button>
+
+            {(role === "admin" || role === "preparateur") && (
+              <>
+                <button onClick={() => setActiveTab("couriers")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "couriers" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
+                  <Truck className="w-4 h-4 shrink-0 text-indigo-600" />
+                  <span className="hidden md:inline truncate">Livreurs & COD</span>
+                  <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{couriers.length}</span>
+                </button>
+                <button onClick={() => setActiveTab("stock")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "stock" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
+                  <Package className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span className="hidden md:inline truncate">Produits & Stock</span>
+                  <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{variants.length}</span>
+                </button>
+              </>
+            )}
+
+            {role === "admin" && (
+              <button onClick={() => setActiveTab("webhook")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "webhook" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
+                <Globe className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span className="hidden md:inline truncate">Site Web & API</span>
+              </button>
+            )}
+          </nav>
+          <div className="hidden md:block px-4 py-2 border-t border-slate-100 text-[11px] text-slate-400">Lina Literie • Ain Naadja</div>
+        </aside>
+
+        <main className="flex-1 min-w-0 flex flex-col">
+          {activeTab === "orders" && (
+            <>
+              <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-1">
+                {(role === "admin" || role === "confirmateur") && (
+                  <button onClick={() => setShowNewModal(true)} className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 mr-2">
+                    <Plus className="w-3.5 h-3.5" /> Ajouter
+                  </button>
+                )}
+
+                {[
+                  { key: "all", label: "Toutes", count: counts.all },
+                  { key: "nouvelle", label: "Nouvelles", count: counts.nouvelle },
+                  { key: "confirmation", label: "En confirmation", count: counts.confirmation },
+                  { key: "preparation", label: "En préparation", count: counts.preparation },
+                  { key: "dispatch", label: "En dispatch", count: counts.dispatch },
+                  { key: "en_livraison", label: "En livraison", count: counts.en_livraison },
+                  { key: "livree", label: "Livrées", count: counts.livree },
+                  { key: "retour", label: "En retour", count: counts.retour },
+                  { key: "annulee", label: "Annulées", count: counts.annulee },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    onClick={() => { setStatusFilter(tab.key); setSelectedIds([]); }}
+                    className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 border-b-2 ${statusFilter === tab.key ? "border-[#134E4A] text-[#134E4A] bg-teal-50/70" : "border-transparent text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className={`text-[10px] font-bold px-1.5 rounded-full ${statusFilter === tab.key ? "bg-[#134E4A] text-white" : "bg-sky-600 text-white"}`}>{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "preparation", "confirmée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Confirmer ({selectedIds.length})
+                  </button>
+                  <button disabled={selectedIds.length === 0} onClick={() => { setDispatchTargets(selectedOrdersObjects); setSelectedCourierId(couriers[0]?.id || ""); }} className="bg-white disabled:opacity-40 hover:bg-indigo-50 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                    <Truck className="w-3.5 h-3.5 text-indigo-600" /> Changer le livreur
+                  </button>
+                  <button disabled={selectedIds.length === 0} onClick={() => setPrintDoc({ type: "bulk_labels", ordersList: selectedOrdersObjects })} className="bg-white disabled:opacity-40 hover:bg-rose-50 text-rose-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                    <Printer className="w-3.5 h-3.5" /> Imprimer étiquettes
+                  </button>
+                  <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "en_livraison", "Expédiée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Expédier
+                  </button>
+                  <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "annulee", "Annulée")} className="bg-white disabled:opacity-40 hover:bg-amber-50 text-amber-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                    <XCircle className="w-3.5 h-3.5" /> Annuler
+                  </button>
+                  <button onClick={exportCSV} className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Exporter Excel
+                  </button>
+                </div>
+
+                <div className="relative w-52">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2 left-2.5" />
+                  <input value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="Rechercher..." className="w-full bg-white pl-8 pr-2.5 py-1 text-xs border border-slate-300 rounded" />
+                </div>
+              </div>
+
+              <div className="p-4 flex-1 overflow-auto">
+                <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold uppercase text-[11px]">
+                        <th className="p-2.5 w-8 text-center">
+                          <input type="checkbox" checked={filteredOrders.length > 0 && selectedIds.length === filteredOrders.length} onChange={() => setSelectedIds(selectedIds.length === filteredOrders.length ? [] : filteredOrders.map((o) => o.id))} />
+                        </th>
+                        <th className="p-2.5 w-8"></th>
+                        <th className="p-2.5">Référence</th>
+                        <th className="p-2.5">Client & Contact</th>
+                        <th className="p-2.5">Wilaya</th>
+                        <th className="p-2.5">Commune</th>
+                        <th className="p-2.5">Produit & COD</th>
+                        <th className="p-2.5">Statut</th>
+                        <th className="p-2.5">Livreur</th>
+                        <th className="p-2.5 text-center w-44">Actions</th>
+                      </tr>
+                      <tr className="bg-slate-50 border-b border-slate-200">
+                        <th className="p-1.5"></th>
+                        <th className="p-1.5 text-center text-slate-400"><SlidersHorizontal className="w-3.5 h-3.5 mx-auto" /></th>
+                        <th className="p-1.5"><input value={colRef} onChange={(e) => setColRef(e.target.value)} placeholder="Réf..." className="w-full bg-white border rounded px-2 py-1 text-xs font-normal" /></th>
+                        <th className="p-1.5"><input value={colPhone} onChange={(e) => setColPhone(e.target.value)} placeholder="05 / 06 / 07..." className="w-full bg-white border rounded px-2 py-1 text-xs font-normal" /></th>
+                        <th className="p-1.5">
+                          <select value={colWilaya} onChange={(e) => setColWilaya(e.target.value)} className="w-full bg-white border rounded px-1.5 py-1 text-xs font-normal">
+                            <option value="">Toutes</option>
+                            {wilayas.map((w) => <option key={w.code} value={String(w.code)}>{w.name_fr}</option>)}
+                          </select>
+                        </th>
+                        <th className="p-1.5"><input value={colCommune} onChange={(e) => setColCommune(e.target.value)} placeholder="Commune..." className="w-full bg-white border rounded px-2 py-1 text-xs font-normal" /></th>
+                        <th className="p-1.5"></th>
+                        <th className="p-1.5"></th>
+                        <th className="p-1.5">
+                          <select value={colCourier} onChange={(e) => setColCourier(e.target.value)} className="w-full bg-white border rounded px-1.5 py-1 text-xs font-normal">
+                            <option value="">Tous</option>
+                            {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </select>
+                        </th>
+                        <th className="p-1.5 text-center">
+                          {(colRef || colPhone || colWilaya || colCommune || colCourier || globalSearch) && (
+                            <button onClick={() => { setColRef(""); setColPhone(""); setColWilaya(""); setColCommune(""); setColCourier(""); setGlobalSearch(""); }} className="text-[11px] text-rose-600 hover:underline">Effacer</button>
+                          )}
+                        </th>
+                      </tr>
+                    </thead>
+
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredOrders.length === 0 ? (
+                        <tr><td colSpan={10} className="p-10 text-center text-slate-500">Aucune commande trouvée. Cliquez sur <strong>+ Ajouter</strong>.</td></tr>
+                      ) : (
+                        filteredOrders.map((order) => {
+                          const isSelected = selectedIds.includes(order.id);
+                          const isExpanded = expandedRowId === order.id;
+                          const firstItem = order.order_items?.[0];
+                          const prodName = firstItem?.product_variants?.products?.[lang === "fr" ? "name_fr" : "name_ar"] || "Article";
+                          const waPhone = formatWA(order.customer_phone);
+                          const pill = statusPill(order.status);
+
+                          return (
+                            <React.Fragment key={order.id}>
+                              <tr className={`hover:bg-teal-50/40 ${isSelected ? "bg-teal-50/70" : "bg-white"}`}>
+                                <td className="p-2.5 text-center">
+                                  <input type="checkbox" checked={isSelected} onChange={() => setSelectedIds((prev) => prev.includes(order.id) ? prev.filter((x) => x !== order.id) : [...prev, order.id])} />
+                                </td>
+                                <td className="p-2.5 text-center">
+                                  <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="w-5 h-5 rounded bg-sky-600 text-white inline-flex items-center justify-center">
+                                    {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                  </button>
+                                </td>
+                                <td className="p-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">{order.reference}</td>
+                                <td className="p-2.5">
+                                  <div className="font-bold text-slate-800">{order.customer_name}</div>
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    <span className="font-mono text-slate-600">{order.customer_phone}</span>
+                                    <a href={`tel:${order.customer_phone}`} className="inline-flex items-center gap-0.5 bg-blue-600 text-white px-1.5 py-0.5 rounded text-[10px] font-bold"><PhoneCall className="w-2.5 h-2.5" /> Appel</a>
+                                    {waPhone && (
+                                      <a href={`https://wa.me/${waPhone}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 bg-emerald-600 text-white px-1.5 py-0.5 rounded text-[10px] font-bold"><MessageCircle className="w-2.5 h-2.5" /> WA</a>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="p-2.5 font-medium whitespace-nowrap">{order.wilayas?.name_fr || order.wilaya_code}</td>
+                                <td className="p-2.5">
+                                  <div>{order.commune}</div>
+                                  <span className="text-[10px] uppercase text-slate-400">{order.delivery_mode}</span>
+                                </td>
+                                <td className="p-2.5">
+                                  <div className="truncate max-w-[160px]">{firstItem?.quantity || 1}x {prodName}</div>
+                                  <div className="font-extrabold text-emerald-700">{Number(order.total_cod).toLocaleString()} DZD</div>
+                                </td>
+                                <td className="p-2.5 whitespace-nowrap">
+                                  <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${pill.cls}`}>{pill.label}</span>
+                                  <div className="text-[10px] text-slate-500 mt-0.5">{order.sub_status}</div>
+                                </td>
+                                <td className="p-2.5 whitespace-nowrap">{order.couriers ? <span className="font-bold">{order.couriers.name}</span> : <span className="text-slate-400 italic">Non assigné</span>}</td>
+                                <td className="p-2">
+                                  <div className="flex flex-col gap-1">
+                                    <button onClick={() => setPrintDoc({ type: "label", order })} className="w-full bg-rose-600 hover:bg-rose-700 text-white py-1 px-2 rounded text-[11px] font-bold flex items-center justify-center gap-1">
+                                      Étiquette <Printer className="w-3 h-3" />
+                                    </button>
+                                    {(order.status === "nouvelle" || order.status === "confirmation") && (
+                                      <button onClick={() => transitionMany([order], "preparation", "confirmée")} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Confirmer</button>
+                                    )}
+                                    {order.status === "preparation" && (
+                                      <button onClick={() => { setDispatchTargets([order]); setSelectedCourierId(couriers[0]?.id || ""); }} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Expédier</button>
+                                    )}
+                                    {(order.status === "dispatch" || order.status === "en_livraison") && (
+                                      <div className="grid grid-cols-2 gap-1">
+                                        <button onClick={() => transitionMany([order], "livree", "Livrée")} className="bg-emerald-600 text-white py-1 rounded text-[10px] font-bold">Livrée</button>
+                                        <button onClick={() => transitionMany([order], "retour", "Retour")} className="bg-amber-600 text-white py-1 rounded text-[10px] font-bold">Retour</button>
+                                      </div>
+                                    )}
+                                    {order.status === "retour" && order.is_stock_deducted && (
+                                      <button onClick={() => transitionMany([order], "retour", "retour_recu_bon_etat")} className="w-full bg-teal-700 text-white py-1 rounded text-[10px] font-bold">Réintégrer Stock</button>
+                                    )}
+                                    <div className="grid grid-cols-3 gap-1">
+                                      <button onClick={() => { setDispatchTargets([order]); setSelectedCourierId(order.courier_id || couriers[0]?.id || ""); }} className="bg-slate-600 text-white py-1 rounded text-[10px] font-semibold">Livreur</button>
+                                      <button onClick={() => setEditingOrder(order)} className="bg-amber-500 text-white py-1 rounded text-[10px] font-semibold">Modifier</button>
+                                      <button onClick={() => handleDeleteOrder(order)} className="bg-slate-200 text-rose-700 py-1 rounded text-[10px] flex items-center justify-center"><Trash2 className="w-3 h-3" /></button>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+
+                              {isExpanded && (
+                                <tr className="bg-slate-50 border-b">
+                                  <td colSpan={10} className="p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+                                      <div><strong>Adresse :</strong> {order.address} | <strong>Articles :</strong> {Number(order.subtotal_amount).toLocaleString()} DZD + <strong>Livraison :</strong> {Number(order.shipping_fee).toLocaleString()} DZD</div>
+                                      <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 text-white px-3 py-1.5 rounded font-semibold flex items-center gap-1"><Printer className="w-3.5 h-3.5" /> Bon de Livraison (BL)</button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "couriers" && (
+            <div className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold">Livreurs Internes & Sociétés de Livraison</h2>
+                {role === "admin" && (
+                  <button onClick={() => setShowCourierModal(true)} className="bg-[#134E4A] text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Ajouter Livreur / Société</button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {couriers.map((c) => {
+                  const assigned = orders.filter((o) => o.courier_id === c.id);
+                  const delivered = assigned.filter((o) => o.status === "livree");
+                  const inProgress = assigned.filter((o) => ["dispatch", "en_livraison"].includes(o.status));
+                  const totalCod = delivered.reduce((s, o) => s + Number(o.total_cod || 0), 0);
+                  const settled = settlements.filter((s) => s.courier_id === c.id).reduce((sum, s) => sum + Number(s.amount_dzd || 0), 0);
+                  return (
+                    <div key={c.id} className="bg-white border rounded-xl p-5 space-y-3">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">{c.kind === "interne" ? "Livreur Interne" : "Société"}</span>
+                          <h3 className="font-bold mt-1">{c.name}</h3>
+                          <a href={`tel:${c.phone}`} className="text-xs text-blue-600 underline">{c.phone}</a>
+                        </div>
+                        {role === "admin" && (
+                          <div className="flex gap-1">
+                            <button onClick={() => setEditingCourier(c)} className="px-2 py-1 bg-slate-100 rounded text-xs flex items-center gap-1"><Edit3 className="w-3 h-3" /> Modifier</button>
+                            <button onClick={() => handleDeleteCourier(c)} className="p-1 text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-center bg-slate-50 p-2 rounded border text-xs">
+                        <div><span className="text-slate-500 block">En cours</span><strong>{inProgress.length}</strong></div>
+                        <div><span className="text-slate-500 block">Livrées</span><strong className="text-emerald-600">{delivered.length}</strong></div>
+                      </div>
+                      <div className="flex justify-between text-xs font-bold">
+                        <span>COD à reverser :</span>
+                        <span className="text-emerald-700">{Math.max(0, totalCod - settled).toLocaleString()} DZD</span>
+                      </div>
+                      <button onClick={() => setPrintDoc({ type: "manifest", courier: c })} className="w-full bg-slate-900 text-white py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1"><Printer className="w-4 h-4" /> Feuille de route</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "stock" && (
+            <div className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold">Produits, Tarifs & Stock</h2>
+                {role === "admin" && (
+                  <button onClick={() => setShowProductModal(true)} className="bg-[#134E4A] text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Ajouter Produit / Tarif</button>
+                )}
+              </div>
+              <div className="bg-white border rounded-xl overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-100 uppercase">
+                    <tr>
+                      <th className="p-3">SKU</th>
+                      <th className="p-3">Produit</th>
+                      <th className="p-3">Prix Achat</th>
+                      <th className="p-3">Prix Vente</th>
+                      <th className="p-3">Stock</th>
+                      <th className="p-3">Disponible</th>
+                      {role === "admin" && <th className="p-3 text-right">Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {variants.map((v) => (
+                      <tr key={v.id}>
+                        <td className="p-3 font-mono font-bold">{v.sku}</td>
+                        <td className="p-3 font-medium">{v.products?.name_fr} — {v.label_fr}</td>
+                        <td className="p-3">{Number(v.cost_price).toLocaleString()} DZD</td>
+                        <td className="p-3 font-bold text-emerald-700">{Number(v.sale_price).toLocaleString()} DZD</td>
+                        <td className="p-3 font-bold">{v.stock_physical}</td>
+                        <td className="p-3 font-bold text-emerald-600">{v.stock_physical - v.stock_reserved}</td>
+                        {role === "admin" && (
+                          <td className="p-3 text-right space-x-2">
+                            <button onClick={() => setEditingVariant(v)} className="px-2.5 py-1 bg-slate-100 rounded font-medium inline-flex items-center gap-1"><Edit3 className="w-3.5 h-3.5" /> Modifier</button>
+                            <button onClick={() => handleDeleteVariant(v)} className="p-1 text-rose-600 inline-flex items-center"><Trash2 className="w-4 h-4" /></button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "webhook" && role === "admin" && (
+            <div className="p-6">
+              <div className="bg-white border rounded-xl p-6 space-y-4">
+                <div className="flex flex-wrap justify-between items-center gap-3 border-b pb-3">
+                  <div>
+                    <h2 className="text-base font-bold flex items-center gap-2"><Globe className="w-5 h-5 text-teal-700" /> Connexion Site Web → EcoManager</h2>
+                    <p className="text-xs text-slate-500">Lien Webhook pour injecter automatiquement les commandes de votre site.</p>
+                  </div>
+                  <button
+                    disabled={webhookTestLoading}
+                    onClick={async () => {
+                      setWebhookTestLoading(true);
+                      try {
+                        const res = await fetch(`/api/webhook/orders?token=${encodeURIComponent(webhookSecret)}`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ customer_name: "Client Test Web", customer_phone: "0770 72 22 11", wilaya_code: 16, commune: "Ain Naadja", address: "Gué de Constantine", sku: variants[0]?.sku || "MAT-160-ORTHO", quantity: 1 }),
+                        });
+                        const data = await res.json();
+                        if (data.success) { alert(`Commande injectée : ${data.reference}`); setActiveTab("orders"); await loadAll(); }
+                        else alert("Erreur : " + data.error);
+                      } finally { setWebhookTestLoading(false); }
+                    }}
+                    className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-xs font-bold"
+                  >
+                    {webhookTestLoading ? "Envoi..." : "Tester une commande Web"}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="md:col-span-2">
+                    <label className="text-xs font-semibold">URL Webhook</label>
+                    <div className="flex gap-2 mt-1">
+                      <input readOnly value={`${typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"}/api/webhook/orders?token=${webhookSecret}`} className="w-full bg-slate-50 border rounded px-3 py-2 text-xs font-mono" />
+                      <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/api/webhook/orders?token=${webhookSecret}`); alert("Copié !"); }} className="bg-slate-900 text-white px-3 py-2 rounded text-xs font-semibold flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> Copier</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold">Token secret</label>
+                    <input value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} className="w-full border rounded px-3 py-2 text-xs font-mono mt-1" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      <ErpModals
+        wilayas={wilayas}
+        variants={variants}
+        couriers={couriers}
+        orders={orders}
+        dispatchTargets={dispatchTargets}
+        setDispatchTargets={setDispatchTargets}
+        selectedCourierId={selectedCourierId}
+        setSelectedCourierId={setSelectedCourierId}
+        transitionMany={transitionMany}
+        showNewModal={showNewModal}
+        setShowNewModal={setShowNewModal}
+        newForm={newForm}
+        setNewForm={setNewForm}
+        createOrder={createOrder}
+        editingOrder={editingOrder}
+        setEditingOrder={setEditingOrder}
+        handleUpdateOrder={handleUpdateOrder}
+        showCourierModal={showCourierModal}
+        setShowCourierModal={setShowCourierModal}
+        courierForm={courierForm}
+        setCourierForm={setCourierForm}
+        handleCreateCourier={handleCreateCourier}
+        editingCourier={editingCourier}
+        setEditingCourier={setEditingCourier}
+        handleUpdateCourier={handleUpdateCourier}
+        showProductModal={showProductModal}
+        setShowProductModal={setShowProductModal}
+        productForm={productForm}
+        setProductForm={setProductForm}
+        handleCreateProduct={handleCreateProduct}
+        editingVariant={editingVariant}
+        setEditingVariant={setEditingVariant}
+        handleUpdateVariant={handleUpdateVariant}
+        printDoc={printDoc}
+        setPrintDoc={setPrintDoc}
+      />
+    </div>
+  );
+}
