@@ -14,7 +14,6 @@ import {
   Plus,
   Printer,
   Search,
-  Wallet,
   UserCheck,
   Languages,
   RefreshCw,
@@ -29,10 +28,17 @@ import {
   ChevronRight,
   FileSpreadsheet,
   SlidersHorizontal,
+  Gift,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
 type Status = "nouvelle" | "confirmation" | "preparation" | "dispatch" | "en_livraison" | "livree" | "retour" | "annulee";
+
+export interface OrderDraftItem {
+  variant_id: string;
+  quantity: number;
+  item_type: "achat" | "cadeau";
+}
 
 function formatWA(phone: string) {
   const d = (phone || "").replace(/\D/g, "");
@@ -106,6 +112,7 @@ export default function EcoManagerProERP() {
     variant_id: "",
     quantity: 1,
     shipping_fee: 500,
+    items: [] as OrderDraftItem[],
   });
 
   const loadAll = useCallback(async () => {
@@ -126,7 +133,13 @@ export default function EcoManagerProERP() {
       if (wRes.data) setWilayas(wRes.data);
       if (vRes.data) {
         setVariants(vRes.data);
-        if (vRes.data[0] && !newForm.variant_id) setNewForm((f) => ({ ...f, variant_id: vRes.data[0].id }));
+        if (vRes.data[0] && newForm.items.length === 0) {
+          setNewForm((f) => ({
+            ...f,
+            variant_id: vRes.data[0].id,
+            items: [{ variant_id: vRes.data[0].id, quantity: 1, item_type: "achat" }],
+          }));
+        }
       }
       if (cRes.data) {
         setCouriers(cRes.data);
@@ -137,7 +150,7 @@ export default function EcoManagerProERP() {
     } finally {
       setLoading(false);
     }
-  }, [newForm.variant_id, selectedCourierId]);
+  }, [newForm.items.length, selectedCourierId]);
 
   useEffect(() => {
     loadAll();
@@ -220,8 +233,33 @@ export default function EcoManagerProERP() {
 
   const createOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const variant = variants.find((v) => v.id === newForm.variant_id);
-    if (!variant) return;
+    const activeItems: OrderDraftItem[] =
+      newForm.items && newForm.items.length > 0
+        ? newForm.items
+        : newForm.variant_id
+        ? [{ variant_id: newForm.variant_id, quantity: newForm.quantity, item_type: "achat" }]
+        : [];
+
+    if (activeItems.length === 0) return alert("Veuillez ajouter au moins un produit.");
+
+    let subtotal = 0;
+    const rowsToInsert: any[] = [];
+
+    for (const item of activeItems) {
+      const variant = variants.find((v) => v.id === item.variant_id);
+      if (!variant) continue;
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      const isGift = item.item_type === "cadeau";
+      const unitPrice = isGift ? 0 : Number(variant.sale_price || 0);
+      subtotal += unitPrice * qty;
+      rowsToInsert.push({
+        variant_id: variant.id,
+        quantity: qty,
+        unit_price: unitPrice,
+        unit_cost: Number(variant.cost_price || 0),
+        item_type: isGift ? "cadeau" : "achat",
+      });
+    }
 
     const { data: order, error } = await supabase
       .from("orders")
@@ -232,7 +270,7 @@ export default function EcoManagerProERP() {
         commune: newForm.commune,
         address: newForm.address,
         delivery_mode: newForm.delivery_mode,
-        subtotal_amount: Number(variant.sale_price) * newForm.quantity,
+        subtotal_amount: subtotal,
         shipping_fee: Number(newForm.shipping_fee),
         status: "nouvelle",
         sub_status: "En attente d'appel",
@@ -241,15 +279,49 @@ export default function EcoManagerProERP() {
       .single();
     if (error || !order) return alert("Erreur : " + error?.message);
 
-    await supabase.from("order_items").insert({ order_id: order.id, variant_id: variant.id, quantity: newForm.quantity, unit_price: variant.sale_price, unit_cost: variant.cost_price });
+    await supabase.from("order_items").insert(rowsToInsert.map((r) => ({ ...r, order_id: order.id })));
     setShowNewModal(false);
-    setNewForm({ ...newForm, customer_name: "", customer_phone: "", commune: "", address: "", quantity: 1 });
+    setNewForm({
+      ...newForm,
+      customer_name: "",
+      customer_phone: "",
+      commune: "",
+      address: "",
+      quantity: 1,
+      items: variants[0] ? [{ variant_id: variants[0].id, quantity: 1, item_type: "achat" }] : [],
+    });
     await loadAll();
   };
 
   const handleUpdateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder) return;
+
+    let subtotal = Number(editingOrder.subtotal_amount || 0);
+    if (Array.isArray(editingOrder.order_items) && editingOrder.order_items.length > 0) {
+      subtotal = 0;
+      await supabase.from("order_items").delete().eq("order_id", editingOrder.id);
+      const updatedRows: any[] = [];
+      for (const item of editingOrder.order_items) {
+        const variant = variants.find((v) => v.id === item.variant_id) || item.product_variants;
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const isGift = item.item_type === "cadeau" || Number(item.unit_price) === 0;
+        const unitPrice = isGift ? 0 : Number(variant?.sale_price ?? item.unit_price ?? 0);
+        subtotal += unitPrice * qty;
+        updatedRows.push({
+          order_id: editingOrder.id,
+          variant_id: item.variant_id,
+          quantity: qty,
+          unit_price: unitPrice,
+          unit_cost: Number(variant?.cost_price ?? item.unit_cost ?? 0),
+          item_type: isGift ? "cadeau" : "achat",
+        });
+      }
+      if (updatedRows.length > 0) {
+        await supabase.from("order_items").insert(updatedRows);
+      }
+    }
+
     const { error } = await supabase
       .from("orders")
       .update({
@@ -259,6 +331,7 @@ export default function EcoManagerProERP() {
         commune: editingOrder.commune,
         address: editingOrder.address,
         delivery_mode: editingOrder.delivery_mode,
+        subtotal_amount: subtotal,
         shipping_fee: Number(editingOrder.shipping_fee),
       })
       .eq("id", editingOrder.id);
@@ -322,8 +395,17 @@ export default function EcoManagerProERP() {
 
   const exportCSV = () => {
     const rows = [
-      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Total COD (DZD)", "Statut", "Livreur"],
-      ...filteredOrders.map((o) => [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, o.total_cod, o.status, o.couriers?.name || "-"]),
+      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Articles & Cadeaux", "Total COD (DZD)", "Statut", "Livreur"],
+      ...filteredOrders.map((o) => {
+        const itemsSummary = (o.order_items || [])
+          .map((it: any) => {
+            const pName = it.product_variants?.products?.name_fr || "Article";
+            const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
+            return `${it.quantity}x ${pName}${isGift ? " [CADEAU]" : ""}`;
+          })
+          .join(" + ");
+        return [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, itemsSummary, o.total_cod, o.status, o.couriers?.name || "-"];
+      }),
     ];
     const csv = rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
     const a = document.createElement("a");
@@ -427,7 +509,15 @@ export default function EcoManagerProERP() {
             <>
               <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-1">
                 {(role === "admin" || role === "confirmateur") && (
-                  <button onClick={() => setShowNewModal(true)} className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 mr-2">
+                  <button
+                    onClick={() => {
+                      if (variants[0] && newForm.items.length === 0) {
+                        setNewForm((f) => ({ ...f, items: [{ variant_id: variants[0].id, quantity: 1, item_type: "achat" }] }));
+                      }
+                      setShowNewModal(true);
+                    }}
+                    className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 mr-2"
+                  >
                     <Plus className="w-3.5 h-3.5" /> Ajouter
                   </button>
                 )}
@@ -495,7 +585,7 @@ export default function EcoManagerProERP() {
                         <th className="p-2.5">Client & Contact</th>
                         <th className="p-2.5">Wilaya</th>
                         <th className="p-2.5">Commune</th>
-                        <th className="p-2.5">Produit & COD</th>
+                        <th className="p-2.5">Produits & COD</th>
                         <th className="p-2.5">Statut</th>
                         <th className="p-2.5">Livreur</th>
                         <th className="p-2.5 text-center w-44">Actions</th>
@@ -535,8 +625,7 @@ export default function EcoManagerProERP() {
                         filteredOrders.map((order) => {
                           const isSelected = selectedIds.includes(order.id);
                           const isExpanded = expandedRowId === order.id;
-                          const firstItem = order.order_items?.[0];
-                          const prodName = firstItem?.product_variants?.products?.[lang === "fr" ? "name_fr" : "name_ar"] || "Article";
+                          const orderItemsList = order.order_items || [];
                           const waPhone = formatWA(order.customer_phone);
                           const pill = statusPill(order.status);
 
@@ -568,8 +657,23 @@ export default function EcoManagerProERP() {
                                   <span className="text-[10px] uppercase text-slate-400">{order.delivery_mode}</span>
                                 </td>
                                 <td className="p-2.5">
-                                  <div className="truncate max-w-[160px]">{firstItem?.quantity || 1}x {prodName}</div>
-                                  <div className="font-extrabold text-emerald-700">{Number(order.total_cod).toLocaleString()} DZD</div>
+                                  <div className="space-y-0.5 max-w-[210px]">
+                                    {orderItemsList.map((it: any, idx: number) => {
+                                      const pName = it.product_variants?.products?.[lang === "fr" ? "name_fr" : "name_ar"] || "Article";
+                                      const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
+                                      return (
+                                        <div key={it.id || idx} className="truncate flex items-center gap-1">
+                                          <span>{it.quantity}x {pName}</span>
+                                          {isGift && (
+                                            <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 border border-amber-300 px-1 rounded text-[9px] font-bold shrink-0">
+                                              <Gift className="w-2.5 h-2.5" /> Cadeau
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="font-extrabold text-emerald-700 mt-0.5">{Number(order.total_cod).toLocaleString()} DZD</div>
                                 </td>
                                 <td className="p-2.5 whitespace-nowrap">
                                   <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${pill.cls}`}>{pill.label}</span>
@@ -608,8 +712,20 @@ export default function EcoManagerProERP() {
                               {isExpanded && (
                                 <tr className="bg-slate-50 border-b">
                                   <td colSpan={10} className="p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
-                                      <div><strong>Adresse :</strong> {order.address} | <strong>Articles :</strong> {Number(order.subtotal_amount).toLocaleString()} DZD + <strong>Livraison :</strong> {Number(order.shipping_fee).toLocaleString()} DZD</div>
+                                    <div className="flex flex-wrap items-start justify-between gap-4 text-xs">
+                                      <div className="space-y-1.5">
+                                        <div><strong>Adresse :</strong> {order.address} | <strong>Articles :</strong> {Number(order.subtotal_amount).toLocaleString()} DZD + <strong>Livraison :</strong> {Number(order.shipping_fee).toLocaleString()} DZD</div>
+                                        <div className="flex flex-wrap gap-2">
+                                          {orderItemsList.map((it: any, i: number) => {
+                                            const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
+                                            return (
+                                              <span key={i} className={`px-2 py-0.5 rounded border ${isGift ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-white border-slate-200"}`}>
+                                                {it.quantity}× {it.product_variants?.products?.name_fr} ({it.product_variants?.label_fr}) — {isGift ? "🎁 CADEAU (0 DZD)" : `${(Number(it.unit_price) * it.quantity).toLocaleString()} DZD`}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
                                       <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 text-white px-3 py-1.5 rounded font-semibold flex items-center gap-1"><Printer className="w-3.5 h-3.5" /> Bon de Livraison (BL)</button>
                                     </div>
                                   </td>
