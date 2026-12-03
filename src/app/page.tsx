@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import jsQR from "jsqr";
+import * as XLSX from "xlsx";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { ensureInitialData } from "@/lib/seed";
@@ -1004,80 +1005,194 @@ export default function EcoManagerProERP() {
     a.click();
   };
 
+  // Import Excel natif (.xlsx, .xls, .csv) compatible avec tous vos tableaux même décalés
   const handleImportStockCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const text = await file.text();
-    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length < 2) {
-      alert("Fichier vide ou invalide.");
-      e.target.value = "";
-      return;
-    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const matrix: any[][] = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
 
-    const sep = lines[0].includes(";") ? ";" : ",";
-    let updatedCount = 0;
-    const todayStr = new Date().toLocaleDateString("fr-DZ");
-    const qrLabelsToPrint: any[] = [];
+      let headerRowIdx = -1;
+      let startCol = 0;
+      for (let r = 0; r < matrix.length; r++) {
+        const idx = matrix[r].findIndex((cell) =>
+          ["ref", "sku", "réf"].includes(String(cell || "").trim().toLowerCase())
+        );
+        if (idx !== -1) {
+          headerRowIdx = r;
+          startCol = idx;
+          break;
+        }
+      }
 
-    for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(sep).map((c) => c.replace(/^"|"$/g, "").trim());
-      const sku = (cols[0] || "").toUpperCase();
-      if (!sku) continue;
+      if (headerRowIdx === -1) {
+        alert("Colonne 'Ref' ou 'SKU' introuvable dans le fichier Excel.");
+        e.target.value = "";
+        return;
+      }
 
-      const existing = variants.find((v) => String(v.sku || "").toUpperCase() === sku);
-      if (!existing) continue;
+      const headers = matrix[headerRowIdx].slice(startCol).map((h) => String(h || "").trim().toLowerCase());
+      const isCustomFormat = headers.some(
+        (h) => h.includes("désignation") || h.includes("designation") || h.includes("p/vente")
+      );
 
-      const newCost = cols[3] !== undefined && cols[3] !== "" ? Number(cols[3].replace(/\s/g, "")) : Number(existing.cost_price || 0);
-      const newSale = cols[4] !== undefined && cols[4] !== "" ? Number(cols[4].replace(/\s/g, "")) : Number(existing.sale_price || 0);
-      const qtyIn = cols[6] !== undefined && cols[6] !== "" ? Number(cols[6].replace(/\s/g, "")) : 0;
+      let updatedCount = 0;
+      let createdCount = 0;
+      const todayStr = new Date().toLocaleDateString("fr-DZ");
+      const qrLabelsToPrint: any[] = [];
 
-      const baseStock = cols[5] !== undefined && cols[5] !== "" ? Number(cols[5].replace(/\s/g, "")) : Number(existing.stock_physical || 0);
-      const finalStock = qtyIn > 0 ? Number(existing.stock_physical || 0) + qtyIn : baseStock;
+      for (let i = headerRowIdx + 1; i < matrix.length; i++) {
+        const row = matrix[i].slice(startCol);
+        const rawSku = String(row[0] || "").trim().toUpperCase();
+        if (!rawSku) continue;
 
-      const { error } = await supabase
-        .from("product_variants")
-        .update({
-          cost_price: isNaN(newCost) ? existing.cost_price : newCost,
-          sale_price: isNaN(newSale) ? existing.sale_price : newSale,
-          stock_physical: isNaN(finalStock) ? existing.stock_physical : finalStock,
-        })
-        .eq("id", existing.id);
+        const existing = variants.find((v) => String(v.sku || "").trim().toUpperCase() === rawSku);
 
-      if (!error) {
-        updatedCount++;
-        if (qtyIn > 0) {
-          await logStockMovement({
-            variant_id: existing.id,
-            sku: existing.sku,
-            product_name: `${existing.products?.name_fr || "Produit"} (${existing.label_fr || "Standard"})`,
-            movement_type: "entree",
-            quantity: qtyIn,
-            stock_after: finalStock,
-            note: "Entrée stock via import Excel",
-          });
+        if (isCustomFormat) {
+          const prodName = String(row[1] || "").trim() || "Produit Lina Literie";
+          const dimLabel = String(row[2] || "").trim() || "Standard";
+          const saleRaw = String(row[3] ?? "").replace(/\s/g, "");
+          const qtyRaw = String(row[4] ?? "").replace(/\s/g, "");
+          const newSale = saleRaw !== "" && !isNaN(Number(saleRaw)) ? Number(saleRaw) : null;
+          const qtyIn = qtyRaw !== "" && !isNaN(Number(qtyRaw)) ? Number(qtyRaw) : 0;
 
-          for (let q = 0; q < qtyIn; q++) {
-            qrLabelsToPrint.push({
-              sku: existing.sku,
-              productName: existing.products?.name_fr || "Produit Lina Literie",
-              variantLabel: existing.label_fr || "",
-              dateInjection: todayStr,
-            });
+          if (existing) {
+            const nextStock = Number(existing.stock_physical || 0) + (qtyIn > 0 ? qtyIn : 0);
+            const nextSale = newSale !== null ? newSale : Number(existing.sale_price || 0);
+            const { error } = await supabase
+              .from("product_variants")
+              .update({ sale_price: nextSale, stock_physical: nextStock })
+              .eq("id", existing.id);
+
+            if (!error) {
+              updatedCount++;
+              if (qtyIn > 0) {
+                await logStockMovement({
+                  variant_id: existing.id,
+                  sku: existing.sku,
+                  product_name: `${existing.products?.name_fr || prodName} (${existing.label_fr || dimLabel})`,
+                  movement_type: "entree",
+                  quantity: qtyIn,
+                  stock_after: nextStock,
+                  note: "Entrée stock via import Excel (.xlsx)",
+                });
+                for (let q = 0; q < qtyIn; q++) {
+                  qrLabelsToPrint.push({
+                    sku: existing.sku,
+                    productName: prodName,
+                    variantLabel: dimLabel,
+                    dateInjection: todayStr,
+                  });
+                }
+              }
+            }
+          } else {
+            const { data: prod } = await supabase
+              .from("products")
+              .insert({ name_fr: prodName, name_ar: prodName, category: "Literie" })
+              .select()
+              .single();
+
+            if (prod) {
+              const initStock = qtyIn > 0 ? qtyIn : 0;
+              const initSale = newSale !== null ? newSale : 0;
+              const { data: createdVar } = await supabase
+                .from("product_variants")
+                .insert({
+                  product_id: prod.id,
+                  sku: rawSku,
+                  label_fr: dimLabel,
+                  label_ar: dimLabel,
+                  cost_price: 0,
+                  sale_price: initSale,
+                  stock_physical: initStock,
+                  min_stock_alert: 3,
+                })
+                .select()
+                .single();
+
+              if (createdVar) {
+                createdCount++;
+                if (initStock > 0) {
+                  await logStockMovement({
+                    variant_id: createdVar.id,
+                    sku: rawSku,
+                    product_name: `${prodName} (${dimLabel})`,
+                    movement_type: "entree",
+                    quantity: initStock,
+                    stock_after: initStock,
+                    note: "Création & entrée stock via Excel (.xlsx)",
+                  });
+                  for (let q = 0; q < initStock; q++) {
+                    qrLabelsToPrint.push({
+                      sku: rawSku,
+                      productName: prodName,
+                      variantLabel: dimLabel,
+                      dateInjection: todayStr,
+                    });
+                  }
+                }
+              }
+            }
+          }
+        } else if (existing) {
+          const newCost = row[3] !== "" ? Number(String(row[3]).replace(/\s/g, "")) : Number(existing.cost_price || 0);
+          const newSale = row[4] !== "" ? Number(String(row[4]).replace(/\s/g, "")) : Number(existing.sale_price || 0);
+          const baseStock = row[5] !== "" ? Number(String(row[5]).replace(/\s/g, "")) : Number(existing.stock_physical || 0);
+          const qtyIn = row[6] !== "" ? Number(String(row[6]).replace(/\s/g, "")) : 0;
+          const finalStock = qtyIn > 0 ? Number(existing.stock_physical || 0) + qtyIn : baseStock;
+
+          const { error } = await supabase
+            .from("product_variants")
+            .update({
+              cost_price: isNaN(newCost) ? existing.cost_price : newCost,
+              sale_price: isNaN(newSale) ? existing.sale_price : newSale,
+              stock_physical: isNaN(finalStock) ? existing.stock_physical : finalStock,
+            })
+            .eq("id", existing.id);
+
+          if (!error) {
+            updatedCount++;
+            if (qtyIn > 0) {
+              await logStockMovement({
+                variant_id: existing.id,
+                sku: existing.sku,
+                product_name: `${existing.products?.name_fr || "Produit"} (${existing.label_fr || "Standard"})`,
+                movement_type: "entree",
+                quantity: qtyIn,
+                stock_after: finalStock,
+                note: "Entrée stock via import Excel",
+              });
+              for (let q = 0; q < qtyIn; q++) {
+                qrLabelsToPrint.push({
+                  sku: existing.sku,
+                  productName: existing.products?.name_fr || "Produit",
+                  variantLabel: existing.label_fr || "",
+                  dateInjection: todayStr,
+                });
+              }
+            }
           }
         }
       }
-    }
 
-    e.target.value = "";
-    await loadAll(true);
-
-    if (qrLabelsToPrint.length > 0) {
-      playScanBeep("success");
-      setPrintDoc({ type: "product_qr", items: qrLabelsToPrint });
-    } else {
-      alert(`Importation terminée : ${updatedCount} produit(s) mis à jour.`);
+      await loadAll(true);
+      if (qrLabelsToPrint.length > 0) {
+        playScanBeep("success");
+        setPrintDoc({ type: "product_qr", items: qrLabelsToPrint });
+      } else {
+        playScanBeep("success");
+        alert(`Importation Excel réussie : ${updatedCount} produit(s) mis à jour, ${createdCount} nouveau(x) produit(s) créé(s).`);
+      }
+    } catch (err: any) {
+      playScanBeep("error");
+      alert("Erreur lecture fichier Excel : " + (err?.message || "Format invalide"));
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -1511,6 +1626,7 @@ export default function EcoManagerProERP() {
                         {isExpanded && (
                           <div className="bg-slate-50 border rounded-lg p-2.5 space-y-1.5 text-[11px]">
                             <p><strong>Adresse :</strong> {order.address}</p>
+                            {order.remarque && <p><strong>Remarque :</strong> {order.remarque}</p>}
                             <div className="font-bold text-teal-800 pt-1">Traçabilité :</div>
                             {thisOrderLogs.length === 0 ? (
                               <p className="text-slate-400">Créée le {new Date(order.created_at).toLocaleString("fr-DZ")}</p>
@@ -1708,6 +1824,7 @@ export default function EcoManagerProERP() {
                                     <div className="flex flex-wrap items-start justify-between gap-4 text-xs">
                                       <div className="space-y-1.5">
                                         <div><strong>Adresse :</strong> {order.address} | <strong>Articles :</strong> {Number(order.subtotal_amount).toLocaleString()} DZD + <strong>Livraison :</strong> {Number(order.shipping_fee).toLocaleString()} DZD</div>
+                                        {order.remarque && <div><strong>Remarque :</strong> {order.remarque}</div>}
                                         <div className="flex flex-wrap gap-2">
                                           {orderItemsList.map((it: any, i: number) => {
                                             const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
@@ -1823,7 +1940,7 @@ export default function EcoManagerProERP() {
                     <>
                       <label className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer">
                         <Upload className="w-4 h-4" /> Importer Excel (+ QR)
-                        <input type="file" accept=".csv,.txt" onChange={handleImportStockCSV} className="hidden" />
+                        <input type="file" accept=".xlsx,.xls,.csv,.txt" onChange={handleImportStockCSV} className="hidden" />
                       </label>
 
                       <button onClick={() => setShowProductModal(true)} className="bg-[#134E4A] text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5">
