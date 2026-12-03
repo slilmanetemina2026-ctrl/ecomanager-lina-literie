@@ -46,6 +46,7 @@ import {
   Award,
   Shuffle,
   Hand,
+  ShieldCheck,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
@@ -181,6 +182,7 @@ export default function EcoManagerProERP() {
     wilaya_code: 16,
     commune: "",
     address: "",
+    remarque: "",
     delivery_mode: "domicile",
     variant_id: "",
     quantity: 1,
@@ -714,6 +716,7 @@ export default function EcoManagerProERP() {
         wilaya_code: Number(newForm.wilaya_code),
         commune: newForm.commune,
         address: newForm.address,
+        remarque: newForm.remarque || null,
         delivery_mode: newForm.delivery_mode,
         subtotal_amount: subtotal,
         shipping_fee: Number(newForm.shipping_fee),
@@ -742,6 +745,7 @@ export default function EcoManagerProERP() {
       customer_phone: "",
       commune: "",
       address: "",
+      remarque: "",
       quantity: 1,
       items: variants[0] ? [{ variant_id: variants[0].id, sku_query: variants[0].sku, quantity: 1, item_type: "achat" }] : [],
     });
@@ -785,6 +789,7 @@ export default function EcoManagerProERP() {
         wilaya_code: Number(editingOrder.wilaya_code),
         commune: editingOrder.commune,
         address: editingOrder.address,
+        remarque: editingOrder.remarque || null,
         delivery_mode: editingOrder.delivery_mode,
         subtotal_amount: subtotal,
         shipping_fee: Number(editingOrder.shipping_fee),
@@ -1181,8 +1186,7 @@ export default function EcoManagerProERP() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-slate-800 pb-16 md:pb-0">
-      {/* HEADER RESPONSIVE COMPACT SUR TÉLÉPHONE */}
+    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-slate-800 pb-20 md:pb-0">
       <header className="no-print bg-[#134E4A] text-white h-13 md:h-14 px-2.5 md:px-4 flex items-center justify-between shadow-md z-20 sticky top-0">
         <div className="flex items-center gap-2">
           <BrandLogo variant="light" className="h-7 md:h-9 w-auto" />
@@ -1253,7 +1257,6 @@ export default function EcoManagerProERP() {
       </header>
 
       <div className="no-print flex-1 flex">
-        {/* BARRE LATÉRALE DESKTOP UNIQUEMENT (masquée sur téléphone pour gagner toute la largeur) */}
         <aside className="hidden md:flex w-52 bg-white border-r border-slate-200 flex-col justify-between py-3 shrink-0">
           <nav className="space-y-1 px-2">
             <button onClick={() => setActiveTab("orders")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "orders" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
@@ -1297,7 +1300,6 @@ export default function EcoManagerProERP() {
         <main className="flex-1 min-w-0 flex flex-col">
           {activeTab === "orders" && (
             <>
-              {/* BANDEAU STATUTS EN DÉFILEMENT HORIZONTAL COMPACT SUR TÉLÉPHONE */}
               <div className="bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {(role === "admin" || role === "confirmateur") && (
                   <button
@@ -1339,7 +1341,6 @@ export default function EcoManagerProERP() {
                 ))}
               </div>
 
-              {/* BARRE RECHERCHE + BOUTON FILTRES COMPACT SUR TÉLÉPHONE */}
               <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 space-y-2">
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
@@ -1356,7 +1357,6 @@ export default function EcoManagerProERP() {
                     <button
                       onClick={distributeOrdersToConfirmateurs}
                       className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
-                      title="Répartir équitablement aux confirmateurs"
                     >
                       <Shuffle className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Répartir</span>
                     </button>
@@ -1370,7 +1370,6 @@ export default function EcoManagerProERP() {
                   </button>
                 </div>
 
-                {/* Actions groupées (toujours visibles sur PC, dépliables ou actives si sélection sur téléphone) */}
                 <div className={`${showMobileFilters || selectedIds.length > 0 ? "flex" : "hidden md:flex"} flex-wrap items-center gap-1.5`}>
                   {role === "confirmateur" && (
                     <button
@@ -1403,7 +1402,7 @@ export default function EcoManagerProERP() {
                 </div>
               </div>
 
-              {/* VUE CARTES PROPRES SUR TÉLÉPHONE (md:hidden) */}
+              {/* VUE CARTES PROPRES SUR TÉLÉPHONE */}
               <div className="md:hidden p-3 space-y-3">
                 {filteredOrders.length === 0 ? (
                   <div className="bg-white border rounded-xl p-8 text-center text-xs text-slate-500">
@@ -1449,7 +1448,6 @@ export default function EcoManagerProERP() {
                           </div>
                         </div>
 
-                        {/* Liste produits & cadeaux */}
                         <div className="bg-slate-50 rounded-lg p-2 space-y-1 text-xs">
                           {orderItemsList.map((it: any, idx: number) => {
                             const pName = it.product_variants?.products?.[lang === "fr" ? "name_fr" : "name_ar"] || "Article";
@@ -1463,7 +1461,6 @@ export default function EcoManagerProERP() {
                           })}
                         </div>
 
-                        {/* Boutons Appel / WhatsApp / Étiquette */}
                         <div className="grid grid-cols-3 gap-1.5">
                           <a href={`tel:${order.customer_phone}`} className="bg-blue-600 text-white py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
                             <PhoneCall className="w-3.5 h-3.5" /> Appeler
@@ -1475,12 +1472,11 @@ export default function EcoManagerProERP() {
                           ) : (
                             <div />
                           )}
-                          <button onClick={() => setPrintDoc({ type: "label", order })} className="bg-rose-600 text-white py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
-                            <Printer className="w-3.5 h-3.5" /> Étiquette
+                          <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 text-white py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> BL + Garantie
                           </button>
                         </div>
 
-                        {/* Actions métier rapides */}
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {(order.status === "nouvelle" || order.status === "confirmation") && (
                             <>
@@ -1505,6 +1501,7 @@ export default function EcoManagerProERP() {
                               <button onClick={() => transitionMany([order], "retour", "Retour")} className="flex-1 bg-amber-600 text-white py-1.5 rounded-lg text-xs font-bold">Retour</button>
                             </>
                           )}
+                          <button onClick={() => setPrintDoc({ type: "label", order })} className="px-2.5 py-1.5 bg-rose-100 text-rose-800 rounded-lg text-xs font-bold">Étiquette</button>
                           <button onClick={() => setEditingOrder(order)} className="px-2.5 py-1.5 bg-amber-100 text-amber-900 rounded-lg text-xs font-bold">Modifier</button>
                           <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold">
                             {isExpanded ? "Masquer" : "Historique"}
@@ -1532,7 +1529,7 @@ export default function EcoManagerProERP() {
                 )}
               </div>
 
-              {/* TABLEAU COMPLET DESKTOP UNIQUEMENT (hidden md:block) */}
+              {/* TABLEAU COMPLET DESKTOP */}
               <div className="hidden md:block p-4 flex-1 overflow-auto">
                 <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
                   <table className="w-full text-xs text-left border-collapse">
@@ -1549,7 +1546,7 @@ export default function EcoManagerProERP() {
                         <th className="p-2.5">Produits & COD</th>
                         <th className="p-2.5">Statut & Suivi Équipe</th>
                         <th className="p-2.5">Livreur</th>
-                        <th className="p-2.5 text-center w-44">Actions</th>
+                        <th className="p-2.5 text-center w-48">Actions</th>
                       </tr>
                       <tr className="bg-slate-50 border-b border-slate-200">
                         <th className="p-1.5"></th>
@@ -1655,9 +1652,14 @@ export default function EcoManagerProERP() {
                                 <td className="p-2.5 whitespace-nowrap">{order.couriers ? <span className="font-bold">{order.couriers.name}</span> : <span className="text-slate-400 italic">Non assigné</span>}</td>
                                 <td className="p-2">
                                   <div className="flex flex-col gap-1">
-                                    <button onClick={() => setPrintDoc({ type: "label", order })} className="w-full bg-rose-600 hover:bg-rose-700 text-white py-1 px-2 rounded text-[11px] font-bold flex items-center justify-center gap-1">
-                                      Étiquette <Printer className="w-3 h-3" />
-                                    </button>
+                                    <div className="grid grid-cols-2 gap-1">
+                                      <button onClick={() => setPrintDoc({ type: "label", order })} className="bg-rose-600 hover:bg-rose-700 text-white py-1 px-1.5 rounded text-[10px] font-bold flex items-center justify-center gap-1">
+                                        Étiquette <Printer className="w-3 h-3" />
+                                      </button>
+                                      <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 hover:bg-slate-800 text-white py-1 px-1.5 rounded text-[10px] font-bold flex items-center justify-center gap-1" title="Imprimer BL + Attestation de Garantie A4">
+                                        BL+Garantie
+                                      </button>
+                                    </div>
 
                                     {(order.status === "nouvelle" || order.status === "confirmation") && (
                                       <>
@@ -1717,7 +1719,9 @@ export default function EcoManagerProERP() {
                                           })}
                                         </div>
                                       </div>
-                                      <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 text-white px-3 py-1.5 rounded font-semibold flex items-center gap-1"><Printer className="w-3.5 h-3.5" /> Bon de Livraison (BL)</button>
+                                      <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 text-white px-3 py-1.5 rounded font-semibold flex items-center gap-1.5">
+                                        <ShieldCheck className="w-4 h-4 text-emerald-300" /> Bon de Livraison + Attestation Garantie (A4)
+                                      </button>
                                     </div>
 
                                     <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
@@ -2120,11 +2124,11 @@ export default function EcoManagerProERP() {
         </main>
       </div>
 
-      {/* BARRE DE NAVIGATION FIXE EN BAS SUR TÉLÉPHONE (md:hidden) */}
+      {/* BARRE DE NAVIGATION FIXE EN BAS SUR TÉLÉPHONE AVEC BOUTON CENTRAL SCAN QR */}
       <nav className="no-print md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex items-center justify-around py-1.5 z-30 shadow-lg">
         <button
           onClick={() => setActiveTab("orders")}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-bold ${
             activeTab === "orders" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
           }`}
         >
@@ -2136,21 +2140,33 @@ export default function EcoManagerProERP() {
           <>
             <button
               onClick={() => setActiveTab("couriers")}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-bold ${
                 activeTab === "couriers" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
               }`}
             >
               <Truck className="w-4 h-4" />
               <span>Livreurs</span>
             </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("stock");
+                if (!cameraOpen) startPhoneCameraScan();
+              }}
+              className="flex flex-col items-center justify-center -mt-4 bg-[#134E4A] active:bg-teal-800 text-white px-3.5 py-2 rounded-2xl shadow-lg border-2 border-white text-[10px] font-extrabold"
+            >
+              <ScanLine className="w-5 h-5 text-emerald-300" />
+              <span>Scan QR</span>
+            </button>
+
             <button
               onClick={() => setActiveTab("stock")}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-bold ${
                 activeTab === "stock" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
               }`}
             >
               <Package className="w-4 h-4" />
-              <span>Stock & QR</span>
+              <span>Stock</span>
             </button>
           </>
         )}
@@ -2158,7 +2174,7 @@ export default function EcoManagerProERP() {
         {role === "admin" && (
           <button
             onClick={() => setActiveTab("team")}
-            className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-bold ${
               activeTab === "team" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
             }`}
           >

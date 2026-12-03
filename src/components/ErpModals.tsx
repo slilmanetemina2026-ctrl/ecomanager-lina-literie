@@ -1,11 +1,97 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { BrandLogo } from "@/components/BrandLogo";
-import { Plus, Trash2, Users, UserPlus } from "lucide-react";
+import { Plus, Trash2, Users, UserPlus, Edit3 } from "lucide-react";
 
 type ThermalSize = "50x30" | "58x40" | "100x150";
+
+export interface WarrantyTemplate {
+  headerBrand: string;
+  title: string;
+  subtitle: string;
+  duration: string;
+  bodyText: string;
+  footerDisclaimer: string;
+}
+
+const DEFAULT_WARRANTY: WarrantyTemplate = {
+  headerBrand: "Lina literie",
+  title: "Attestation de Garantie",
+  subtitle: "Garantie de Qualité Lina Literie – Matelas Orthopédique (D30)",
+  duration: "10 ans",
+  bodyText: `Chez Lina Literie, nous garantissons la qualité exceptionnelle de nos matelas orthopédiques (D30) pour une durée de 10 ans à compter de la date de livraison. Cette garantie couvre les défauts de fabrication, les matériaux défectueux ainsi que les altérations prématurées des propriétés structurelles du matelas.
+
+Elle s'applique exclusivement aux produits Lina Literie achetés directement auprès de notre maison mère, de nos revendeurs agréés, ou via notre site officiel.
+
+En cas de défaut couvert par la garantie, veuillez contacter notre service client en fournissant une preuve d'achat. Nous nous réservons le droit d'inspecter le produit afin de confirmer l'admissibilité de la réclamation.
+
+Exclusions de garantie : cette garantie ne couvre pas les dommages causés par une mauvaise utilisation, un entretien inadéquat ou des modifications non autorisées. Elle n'inclut pas non plus les changements liés aux préférences personnelles de confort.
+
+Pour maintenir la validité de la garantie, veuillez suivre attentivement les instructions d'entretien fournies. Les matelas doivent être utilisés avec un sommier approprié et protégés par une housse adéquate.
+
+Lina Literie s'engage à traiter toute réclamation dans les meilleurs délais conformément aux conditions énoncées. Nous espérons que vous apprécierez nos produits et vous offrons un sommeil de qualité pour de nombreuses années à venir.`,
+  footerDisclaimer: "Le client assume l'entière responsabilité des erreurs de dimensions communiquées",
+};
+
+// Cachet circulaire officiel Lina Literie (reproduit fidèlement d'après le tampon)
+function OfficialStamp({ dateStr }: { dateStr?: string }) {
+  return (
+    <div className="inline-flex flex-col items-center select-none">
+      <svg width="175" height="175" viewBox="0 0 220 220" className="text-[#1d3587]">
+        <defs>
+          <path id="topArc" d="M 28,110 A 82,82 0 1,1 192,110" />
+          <path id="bottomArc" d="M 192,110 A 82,82 0 1,1 28,110" />
+        </defs>
+        {/* Double cercle extérieur */}
+        <circle cx="110" cy="110" r="102" fill="none" stroke="currentColor" strokeWidth="3.5" />
+        <circle cx="110" cy="110" r="95" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        {/* Cercle intérieur */}
+        <circle cx="110" cy="110" r="68" fill="none" stroke="currentColor" strokeWidth="1.5" />
+
+        {/* Texte circulaire haut */}
+        <text fill="currentColor" fontSize="18" fontWeight="900" letterSpacing="4">
+          <textPath href="#topArc" startOffset="50%" textAnchor="middle">
+            LINA LITERIE
+          </textPath>
+        </text>
+
+        {/* Étoiles latérales */}
+        <text x="24" y="116" fill="currentColor" fontSize="16" fontWeight="bold">★</text>
+        <text x="182" y="116" fill="currentColor" fontSize="16" fontWeight="bold">★</text>
+
+        {/* Texte circulaire bas */}
+        <text fill="currentColor" fontSize="15.5" fontWeight="800" letterSpacing="2.5">
+          <textPath href="#bottomArc" startOffset="50%" textAnchor="middle">
+            KADRI Mustapha
+          </textPath>
+        </text>
+
+        {/* Mentions centrales */}
+        <g transform="rotate(-14 110 110)" textAnchor="middle" fill="currentColor" fontWeight="700">
+          <text x="110" y="74" fontSize="10.5">Cité</text>
+          <text x="110" y="87" fontSize="10">Résidentielle Urbaine</text>
+          <text x="110" y="100" fontSize="10">Sect. N°07 Ain Naadja</text>
+          <text x="110" y="113" fontSize="10">Local N°04</text>
+          <text x="110" y="126" fontSize="10">Gué de Constantine</text>
+          <text x="110" y="139" fontSize="10.5" fontWeight="800">ALGER</text>
+          <text x="110" y="152" fontSize="9.2" fontWeight="800">R.C N° : 16/00-5924766 A 26</text>
+        </g>
+
+        {/* Paraphe manuscrit stylisé */}
+        <path
+          d="M 88,42 C 95,85 115,135 104,178 C 98,155 122,102 132,78"
+          fill="none"
+          stroke="#1e293b"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+      {dateStr && <span className="text-[10px] font-mono text-slate-600 -mt-2">{dateStr}</span>}
+    </div>
+  );
+}
 
 export function ErpModals({
   wilayas,
@@ -51,6 +137,27 @@ export function ErpModals({
 }: any) {
   const [thermalSize, setThermalSize] = useState<ThermalSize>("50x30");
   const [newStaff, setNewStaff] = useState({ full_name: "", role: "confirmateur", pin_code: "" });
+
+  const [warrantyTpl, setWarrantyTpl] = useState<WarrantyTemplate>(DEFAULT_WARRANTY);
+  const [editingWarranty, setEditingWarranty] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("lina_literie_warranty_tpl_v2");
+        if (saved) setWarrantyTpl({ ...DEFAULT_WARRANTY, ...JSON.parse(saved) });
+      } catch {
+        // Ignorer
+      }
+    }
+  }, []);
+
+  const saveWarrantyTpl = (updated: WarrantyTemplate) => {
+    setWarrantyTpl(updated);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("lina_literie_warranty_tpl_v2", JSON.stringify(updated));
+    }
+  };
 
   const newDraftItems =
     newForm.items && newForm.items.length > 0
@@ -131,10 +238,6 @@ export function ErpModals({
               <button type="button" onClick={() => setShowStaffModal(false)} className="text-slate-400 font-bold">✕</button>
             </div>
 
-            <p className="text-xs text-slate-600">
-              Créez un code PIN unique pour chaque employé (ex. Confirmateur Sarah, Confirmateur Karim, Préparateur Yacine) afin d&apos;identifier exactement qui agit sur chaque commande.
-            </p>
-
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -199,7 +302,6 @@ export function ErpModals({
                             type="button"
                             onClick={() => onDeleteStaff(st)}
                             className="text-rose-600 hover:bg-rose-50 p-1 rounded"
-                            title="Supprimer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -244,7 +346,7 @@ export function ErpModals({
 
       {showNewModal && (
         <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form onSubmit={createOrder} className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
+          <form onSubmit={createOrder} className="bg-white rounded-xl max-w-3xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-base text-[#134E4A]">Nouvelle Commande (Multi-produits, SKU rapide & Cadeaux)</h3>
               <button type="button" onClick={() => setShowNewModal(false)} className="text-slate-400 hover:text-slate-700 text-sm font-bold">✕</button>
@@ -261,11 +363,14 @@ export function ErpModals({
               <input required placeholder="Commune *" value={newForm.commune} onChange={(e) => setNewForm({ ...newForm, commune: e.target.value })} className="border rounded-lg p-2 text-sm" />
             </div>
 
-            <input required placeholder="Adresse complète *" value={newForm.address} onChange={(e) => setNewForm({ ...newForm, address: e.target.value })} className="w-full border rounded-lg p-2 text-sm" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input required placeholder="Adresse complète *" value={newForm.address} onChange={(e) => setNewForm({ ...newForm, address: e.target.value })} className="border rounded-lg p-2 text-sm" />
+              <input placeholder="Remarque livraison (ex. Urgent, appel avant...)" value={newForm.remarque || ""} onChange={(e) => setNewForm({ ...newForm, remarque: e.target.value })} className="border rounded-lg p-2 text-sm" />
+            </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase text-slate-700">Articles de la commande ({newDraftItems.length})</span>
+                <span className="text-xs font-bold uppercase text-slate-700">Articles ({newDraftItems.length})</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -277,7 +382,7 @@ export function ErpModals({
                   }}
                   className="bg-[#134E4A] hover:bg-teal-800 text-white px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Ajouter un produit / cadeau
+                  <Plus className="w-3.5 h-3.5" /> Ajouter produit / cadeau
                 </button>
               </div>
 
@@ -306,7 +411,6 @@ export function ErpModals({
                             setNewForm({ ...newForm, items: updated });
                           }}
                           className="w-full border border-teal-500 rounded p-1.5 text-xs font-mono font-bold uppercase bg-teal-50/40"
-                          title="Tapez le SKU pour afficher le produit automatiquement"
                         />
                       </div>
 
@@ -338,7 +442,6 @@ export function ErpModals({
                             setNewForm({ ...newForm, items: updated });
                           }}
                           className="w-full border rounded p-1.5 text-xs text-center font-bold bg-white"
-                          title="Quantité"
                         />
                       </div>
 
@@ -370,7 +473,6 @@ export function ErpModals({
                               setNewForm({ ...newForm, items: updated });
                             }}
                             className="p-1 text-rose-600 hover:bg-rose-50 rounded"
-                            title="Retirer cette ligne"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -386,25 +488,25 @@ export function ErpModals({
               <div>
                 <label className="text-[11px] font-semibold text-slate-600 block mb-1">Mode de livraison</label>
                 <select value={newForm.delivery_mode} onChange={(e) => setNewForm({ ...newForm, delivery_mode: e.target.value })} className="w-full border rounded-lg p-2 text-sm">
-                  <option value="domicile">Livraison à Domicile</option>
+                  <option value="domicile">Livraison à domicile</option>
                   <option value="stop_desk">Stop-Desk (Bureau)</option>
                 </select>
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-slate-600 block mb-1">Frais de livraison (DZD)</label>
-                <input type="number" min={0} placeholder="Frais livraison (DZD)" value={newForm.shipping_fee} onChange={(e) => setNewForm({ ...newForm, shipping_fee: Number(e.target.value) })} className="w-full border rounded-lg p-2 text-sm" />
+                <input type="number" min={0} value={newForm.shipping_fee} onChange={(e) => setNewForm({ ...newForm, shipping_fee: Number(e.target.value) })} className="w-full border rounded-lg p-2 text-sm" />
               </div>
             </div>
 
             <div className="bg-teal-950 text-white rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div>Sous-total articles : <strong>{newSubtotal.toLocaleString()} DZD</strong></div>
+              <div>Sous-total : <strong>{newSubtotal.toLocaleString()} DZD</strong></div>
               <div>Livraison : <strong>{Number(newForm.shipping_fee || 0).toLocaleString()} DZD</strong></div>
               <div className="text-sm font-extrabold text-emerald-300">Total COD : {newTotalCod.toLocaleString()} DZD</div>
             </div>
 
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setShowNewModal(false)} className="px-4 py-2 text-xs border rounded-lg font-semibold">Annuler</button>
-              <button type="submit" className="px-5 py-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg">Enregistrer la commande</button>
+              <button type="submit" className="px-5 py-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg">Enregistrer</button>
             </div>
           </form>
         </div>
@@ -412,7 +514,7 @@ export function ErpModals({
 
       {editingOrder && (
         <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form onSubmit={handleUpdateOrder} className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
+          <form onSubmit={handleUpdateOrder} className="bg-white rounded-xl max-w-3xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-base">Modifier {editingOrder.reference}</h3>
               <button type="button" onClick={() => setEditingOrder(null)} className="text-slate-400 hover:text-slate-700 text-sm font-bold">✕</button>
@@ -429,7 +531,10 @@ export function ErpModals({
               <input required value={editingOrder.commune} onChange={(e) => setEditingOrder({ ...editingOrder, commune: e.target.value })} className="border rounded-lg p-2 text-sm" />
             </div>
 
-            <input required value={editingOrder.address} onChange={(e) => setEditingOrder({ ...editingOrder, address: e.target.value })} className="w-full border rounded-lg p-2 text-sm" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input required value={editingOrder.address} onChange={(e) => setEditingOrder({ ...editingOrder, address: e.target.value })} className="border rounded-lg p-2 text-sm" />
+              <input placeholder="Remarque livraison..." value={editingOrder.remarque || ""} onChange={(e) => setEditingOrder({ ...editingOrder, remarque: e.target.value })} className="border rounded-lg p-2 text-sm" />
+            </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -456,7 +561,7 @@ export function ErpModals({
                   }}
                   className="bg-[#134E4A] hover:bg-teal-800 text-white px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Ajouter un produit / cadeau
+                  <Plus className="w-3.5 h-3.5" /> Ajouter produit / cadeau
                 </button>
               </div>
 
@@ -566,7 +671,7 @@ export function ErpModals({
 
             <div className="grid grid-cols-2 gap-3">
               <select value={editingOrder.delivery_mode} onChange={(e) => setEditingOrder({ ...editingOrder, delivery_mode: e.target.value })} className="border rounded-lg p-2 text-sm">
-                <option value="domicile">À Domicile</option>
+                <option value="domicile">Livraison à domicile</option>
                 <option value="stop_desk">Stop-Desk</option>
               </select>
               <input type="number" value={editingOrder.shipping_fee} onChange={(e) => setEditingOrder({ ...editingOrder, shipping_fee: Number(e.target.value) })} className="border rounded-lg p-2 text-sm" />
@@ -671,12 +776,14 @@ export function ErpModals({
       )}
 
       {printDoc && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 overflow-auto">
-          <div className="bg-white rounded-xl max-w-4xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-2 sm:p-4 z-50 overflow-auto">
+          <div className="bg-white rounded-xl max-w-4xl w-full p-4 sm:p-6 space-y-4 max-h-[94vh] overflow-y-auto">
             <div className="no-print flex flex-wrap justify-between items-center gap-2 border-b pb-3">
-              <h3 className="font-bold">
+              <h3 className="font-bold text-sm sm:text-base">
                 {printDoc.type === "product_qr"
                   ? `Étiquettes Thermiques QR (${printDoc.items?.length || 0})`
+                  : printDoc.type === "bl"
+                  ? "Bon de Livraison + Attestation de Garantie (A4)"
                   : "Aperçu avant impression"}
               </h3>
 
@@ -688,7 +795,7 @@ export function ErpModals({
                         key={sz}
                         type="button"
                         onClick={() => setThermalSize(sz)}
-                        className={`px-2.5 py-1 rounded font-bold ${
+                        className={`px-2 py-1 rounded font-bold ${
                           thermalSize === sz ? "bg-[#134E4A] text-white" : "text-slate-700 hover:bg-white"
                         }`}
                       >
@@ -698,10 +805,79 @@ export function ErpModals({
                   </div>
                 )}
 
-                <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-1.5 rounded-lg text-xs font-bold">Imprimer</button>
+                {printDoc.type === "bl" && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingWarranty(!editingWarranty)}
+                    className="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> {editingWarranty ? "Fermer l'éditeur" : "Modifier Garantie"}
+                  </button>
+                )}
+
+                <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-1.5 rounded-lg text-xs font-bold">Imprimer A4</button>
                 <button onClick={() => setPrintDoc(null)} className="border px-3 py-1.5 rounded-lg text-xs">Fermer</button>
               </div>
             </div>
+
+            {/* ÉDITEUR PERSONNALISABLE DE L'ATTESTATION DE GARANTIE */}
+            {printDoc.type === "bl" && editingWarranty && (
+              <div className="no-print bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-amber-950 uppercase">Personnaliser l&apos;Attestation de Garantie</span>
+                  <button
+                    type="button"
+                    onClick={() => saveWarrantyTpl(DEFAULT_WARRANTY)}
+                    className="text-rose-700 underline font-semibold"
+                  >
+                    Réinitialiser texte officiel
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="font-bold block mb-1">Titre</label>
+                    <input
+                      value={warrantyTpl.title}
+                      onChange={(e) => saveWarrantyTpl({ ...warrantyTpl, title: e.target.value })}
+                      className="w-full border rounded p-1.5 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1">Sous-titre produit</label>
+                    <input
+                      value={warrantyTpl.subtitle}
+                      onChange={(e) => saveWarrantyTpl({ ...warrantyTpl, subtitle: e.target.value })}
+                      className="w-full border rounded p-1.5 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1">Durée garantie</label>
+                    <input
+                      value={warrantyTpl.duration}
+                      onChange={(e) => saveWarrantyTpl({ ...warrantyTpl, duration: e.target.value })}
+                      className="w-full border rounded p-1.5 bg-white font-bold"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Texte complet de l&apos;attestation</label>
+                  <textarea
+                    rows={8}
+                    value={warrantyTpl.bodyText}
+                    onChange={(e) => saveWarrantyTpl({ ...warrantyTpl, bodyText: e.target.value })}
+                    className="w-full border rounded p-2 bg-white leading-relaxed"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Clause finale (dimensions)</label>
+                  <input
+                    value={warrantyTpl.footerDisclaimer}
+                    onChange={(e) => saveWarrantyTpl({ ...warrantyTpl, footerDisclaimer: e.target.value })}
+                    className="w-full border rounded p-1.5 bg-white"
+                  />
+                </div>
+              </div>
+            )}
 
             {printDoc.type === "product_qr" && (
               <div className={`grid ${activeThermal.gridCls}`}>
@@ -762,52 +938,168 @@ export function ErpModals({
               </div>
             )}
 
+            {/* ========================================================================== */}
+            {/* PAGE 1 A4 : BON DE LIVRAISON (MODÈLE OFFICIEL LINA LITERIE)                */}
+            {/* PAGE 2 A4 : ATTESTATION DE GARANTIE NOMINATIVE (MODÈLE OFFICIEL)           */}
+            {/* ========================================================================== */}
             {printDoc.type === "bl" && printDoc.order && (
-              <div className="border p-6 space-y-4 text-black">
-                <div className="flex justify-between items-center border-b pb-3">
-                  <div>
-                    <BrandLogo variant="dark" className="h-10 w-auto mb-1" />
-                    <h2 className="text-lg font-bold">BON DE LIVRAISON / وصل التسليم</h2>
-                    <p className="text-sm font-mono">{printDoc.order.reference}</p>
+              <div className="space-y-10 text-black font-sans">
+                {/* --- PAGE 1 : BON DE LIVRAISON --- */}
+                <div className="border border-slate-300 p-7 sm:p-9 bg-white space-y-6">
+                  {/* En-tête : Bloc client à gauche | Logo + Référence + QR + Date à droite */}
+                  <div className="flex justify-between items-start gap-6">
+                    <div className="space-y-1.5 text-xs leading-relaxed">
+                      <p className="text-sm">
+                        <strong>Client :</strong> <span className="font-bold uppercase">{printDoc.order.customer_name}</span>
+                      </p>
+                      <p>
+                        <strong>Téléphone :</strong> <span className="font-mono">{printDoc.order.customer_phone}</span>
+                      </p>
+                      <p>
+                        <strong>Adresse :</strong> {printDoc.order.address}
+                      </p>
+                      <p>
+                        <strong>Commune :</strong> {printDoc.order.commune}
+                      </p>
+                      {printDoc.order.remarque && (
+                        <p className="pt-1">
+                          <strong>Remarque :</strong> {printDoc.order.remarque}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-right space-y-1 shrink-0">
+                      <div className="flex justify-end">
+                        <BrandLogo variant="dark" className="h-10 w-auto" />
+                      </div>
+                      <p className="text-xs font-mono font-bold pt-1">{printDoc.order.reference}</p>
+                      <div className="flex justify-end py-1">
+                        <QRCodeSVG value={printDoc.order.reference} size={74} />
+                      </div>
+                      <p className="text-xs">
+                        <strong>Date :</strong> {new Date(printDoc.order.created_at || Date.now()).toISOString().slice(0, 10)}
+                      </p>
+                    </div>
                   </div>
-                  <QRCodeSVG value={printDoc.order.reference} size={64} />
+
+                  {/* Tableau Produits (SKU | Produit | Option | Quantité | Prix | Total) */}
+                  <table className="w-full border-collapse text-xs">
+                    <thead>
+                      <tr className="border-y-2 border-slate-900 font-bold text-slate-900">
+                        <th className="py-2 px-2 text-left">SKU</th>
+                        <th className="py-2 px-2 text-left">Produit</th>
+                        <th className="py-2 px-2 text-left">Option</th>
+                        <th className="py-2 px-2 text-center">Quantité</th>
+                        <th className="py-2 px-2 text-right">Prix</th>
+                        <th className="py-2 px-2 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {printDoc.order.order_items?.map((it: any) => {
+                        const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
+                        const unitP = isGift ? 0 : Number(it.unit_price || 0);
+                        const rowTotal = unitP * Number(it.quantity || 1);
+                        return (
+                          <tr key={it.id}>
+                            <td className="py-2.5 px-2 font-mono">{it.product_variants?.sku || "-"}</td>
+                            <td className="py-2.5 px-2 font-semibold">
+                              {it.product_variants?.products?.name_fr}{" "}
+                              {isGift && <span className="text-[10px] font-bold text-amber-800">[Cadeau]</span>}
+                            </td>
+                            <td className="py-2.5 px-2">{it.product_variants?.label_fr || ""}</td>
+                            <td className="py-2.5 px-2 text-center">{it.quantity}</td>
+                            <td className="py-2.5 px-2 text-right">{unitP}</td>
+                            <td className="py-2.5 px-2 text-right font-semibold">{rowTotal}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {/* Pied de page : Infos Service Client / Wilaya / Livreur à gauche | Totaux à droite */}
+                  <div className="border-t-2 border-slate-900 pt-4 flex flex-col sm:flex-row justify-between items-start gap-6 text-xs">
+                    <div className="space-y-1">
+                      <p><strong>Service Client :</strong> 0770722211</p>
+                      <p><strong>Wilaya :</strong> {printDoc.order.wilaya_code} - {printDoc.order.wilayas?.name_fr || ""}</p>
+                      <p><strong>Livreur :</strong> {printDoc.order.couriers?.name || "Lina Literie"}</p>
+                      <p><strong>Méthode :</strong> {printDoc.order.delivery_mode === "stop_desk" ? "Stop-Desk" : "Livraison à domicile"}</p>
+                    </div>
+
+                    <div className="w-full sm:w-64 space-y-1.5">
+                      <div className="flex justify-between py-1 border-b border-slate-200">
+                        <span className="font-bold">Sous total :</span>
+                        <span className="font-semibold">{Number(printDoc.order.subtotal_amount).toLocaleString()} DZD</span>
+                      </div>
+                      <div className="flex justify-between py-1 border-b border-slate-200">
+                        <span className="font-bold">Livraison :</span>
+                        <span className="font-semibold">{Number(printDoc.order.shipping_fee).toLocaleString()} DZD</span>
+                      </div>
+                      <div className="flex justify-between py-1.5 text-sm font-black">
+                        <span>Total :</span>
+                        <span>{Number(printDoc.order.total_cod).toLocaleString()} DZD</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Cachet officiel Lina Literie */}
+                  <div className="flex justify-end pt-2">
+                    <OfficialStamp />
+                  </div>
                 </div>
-                <div className="text-sm">
-                  <p><strong>Destinataire :</strong> {printDoc.order.customer_name} ({printDoc.order.customer_phone})</p>
-                  <p><strong>Adresse :</strong> {printDoc.order.wilayas?.name_fr}, {printDoc.order.commune} - {printDoc.order.address}</p>
+
+                {/* Saut de page A4 pour que l'Attestation de Garantie s'imprime sur sa propre feuille A4 */}
+                <div style={{ pageBreakBefore: "always" }} />
+
+                {/* --- PAGE 2 A4 : ATTESTATION DE GARANTIE OFFICIELLE --- */}
+                <div className="border border-slate-300 p-8 sm:p-12 bg-white space-y-6">
+                  {/* En-tête Lina Literie */}
+                  <div className="flex flex-col items-center text-center space-y-2 pb-2">
+                    <BrandLogo variant="dark" className="h-14 w-auto" />
+                    <h1 className="text-2xl font-black text-slate-900 pt-2">{warrantyTpl.title}</h1>
+                    <h2 className="text-base font-extrabold text-slate-800">{warrantyTpl.subtitle}</h2>
+                  </div>
+
+                  {/* Corps officiel de la garantie */}
+                  <div className="space-y-3.5 text-[13px] leading-relaxed text-slate-900 text-justify whitespace-pre-line">
+                    {warrantyTpl.bodyText}
+                  </div>
+
+                  {/* Mention Produits acquis & Référence */}
+                  <div className="bg-slate-50 border border-slate-300 rounded-lg p-3 text-xs space-y-1">
+                    <p>
+                      <strong>Référence commande :</strong> <span className="font-mono font-bold">{printDoc.order.reference}</span> •{" "}
+                      <strong>Durée de garantie :</strong> <span className="font-bold text-[#134E4A]">{warrantyTpl.duration}</span>
+                    </p>
+                    <p>
+                      <strong>Article(s) garanti(s) :</strong>{" "}
+                      {(printDoc.order.order_items || [])
+                        .map((it: any) => `${it.quantity}× ${it.product_variants?.products?.name_fr} (${it.product_variants?.label_fr})`)
+                        .join(" + ")}
+                    </p>
+                  </div>
+
+                  {/* Clause de responsabilité dimensions */}
+                  <p className="text-xs font-extrabold text-slate-900 pt-1">
+                    {warrantyTpl.footerDisclaimer}
+                  </p>
+
+                  {/* Date + Attribution nominative à l'acheteur + Cachet officiel bleu */}
+                  <div className="pt-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6">
+                    <div className="space-y-2 text-sm">
+                      <p className="font-bold">
+                        Date : {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")}
+                      </p>
+                      <p className="font-extrabold text-base">
+                        Cette attestation est attribuée à <span className="uppercase underline">{printDoc.order.customer_name}</span>
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        Tél : {printDoc.order.customer_phone} — {printDoc.order.commune}, {printDoc.order.wilayas?.name_fr || printDoc.order.wilaya_code}
+                      </p>
+                    </div>
+
+                    <OfficialStamp dateStr={new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")} />
+                  </div>
                 </div>
-                <table className="w-full border text-sm">
-                  <thead className="bg-slate-100">
-                    <tr>
-                      <th className="border p-2 text-left">Article</th>
-                      <th className="border p-2">Qté</th>
-                      <th className="border p-2 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {printDoc.order.order_items?.map((it: any) => {
-                      const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
-                      return (
-                        <tr key={it.id}>
-                          <td className="border p-2">
-                            {it.product_variants?.products?.name_fr} ({it.product_variants?.label_fr}){" "}
-                            {isGift && <strong className="text-xs uppercase">[CADEAU / هدية]</strong>}
-                          </td>
-                          <td className="border p-2 text-center">{it.quantity}</td>
-                          <td className="border p-2 text-right">{isGift ? "0 DZD (Gratuit)" : `${(Number(it.unit_price) * it.quantity).toLocaleString()} DZD`}</td>
-                        </tr>
-                      );
-                    })}
-                    <tr>
-                      <td colSpan={2} className="border p-2 text-right font-semibold">Livraison</td>
-                      <td className="border p-2 text-right">{Number(printDoc.order.shipping_fee).toLocaleString()} DZD</td>
-                    </tr>
-                    <tr>
-                      <td colSpan={2} className="border p-2 text-right font-bold">NET À PAYER (COD)</td>
-                      <td className="border p-2 text-right font-bold">{Number(printDoc.order.total_cod).toLocaleString()} DZD</td>
-                    </tr>
-                  </tbody>
-                </table>
               </div>
             )}
 
