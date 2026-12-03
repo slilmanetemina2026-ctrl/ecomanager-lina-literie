@@ -43,6 +43,9 @@ import {
   LogOut,
   DatabaseBackup,
   Radio,
+  Award,
+  Shuffle,
+  Hand,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
@@ -60,7 +63,6 @@ function formatWA(phone: string) {
   return d.startsWith("0") && d.length === 10 ? `213${d.slice(1)}` : d;
 }
 
-// Générateur de bip sonore sans fichier externe (Web Audio API)
 function playScanBeep(type: "success" | "error") {
   if (typeof window === "undefined") return;
   try {
@@ -96,7 +98,6 @@ function playScanBeep(type: "success" | "error") {
 export default function EcoManagerProERP() {
   const { lang, setLang } = useI18n();
 
-  // Authentification par Code PIN individuel au démarrage
   const [staffList, setStaffList] = useState<any[]>([]);
   const [currentUser, setCurrentUser] = useState<{ id?: string; full_name: string; role: Role; pin_code: string } | null>(null);
   const [loginPin, setLoginPin] = useState("");
@@ -105,10 +106,13 @@ export default function EcoManagerProERP() {
 
   const role: Role = currentUser?.role || "admin";
 
-  const [activeTab, setActiveTab] = useState<"orders" | "couriers" | "stock" | "webhook">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "couriers" | "stock" | "team" | "webhook">("orders");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [onlyMyOrders, setOnlyMyOrders] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [realtimeLive, setRealtimeLive] = useState(false);
+  const [bonusPerConfirm, setBonusPerConfirm] = useState<number>(50);
+  const [bonusPerPrep, setBonusPerPrep] = useState<number>(40);
 
   const [globalSearch, setGlobalSearch] = useState("");
   const [colRef, setColRef] = useState("");
@@ -236,8 +240,8 @@ export default function EcoManagerProERP() {
           .select("*, wilayas(name_fr, name_ar), couriers(name, phone, kind), order_items(*, product_variants(sku, label_fr, sale_price, products(name_fr, name_ar)))")
           .order("created_at", { ascending: false }),
         supabase.from("courier_settlements").select("*"),
-        supabase.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(250),
-        supabase.from("order_audit_logs").select("*").order("created_at", { ascending: false }).limit(300),
+        supabase.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(300),
+        supabase.from("order_audit_logs").select("*").order("created_at", { ascending: false }).limit(500),
         supabase.from("staff_members").select("*").eq("is_active", true).order("created_at"),
       ]);
 
@@ -270,7 +274,6 @@ export default function EcoManagerProERP() {
     loadAll();
   }, [loadAll]);
 
-  // Synchronisation en temps réel entre tous les utilisateurs connectés (Confirmateurs, Préparateurs, Admin)
   useEffect(() => {
     const channel = supabase
       .channel("ecomanager-realtime-sync")
@@ -295,13 +298,13 @@ export default function EcoManagerProERP() {
     if (matched) {
       playScanBeep("success");
       setCurrentUser(matched);
+      setOnlyMyOrders(matched.role === "confirmateur");
       setLoginPin("");
       setLoginError(false);
       setActiveTab("orders");
       return;
     }
 
-    // Secours si la table staff_members n'a pas encore été exécutée dans Supabase
     const fallbackMap: Record<string, { full_name: string; role: Role; pin_code: string }> = {
       "0000": { full_name: "Admin (Gérant)", role: "admin", pin_code: "0000" },
       "1111": { full_name: "Confirmateur 1", role: "confirmateur", pin_code: "1111" },
@@ -312,12 +315,84 @@ export default function EcoManagerProERP() {
     if (fallbackMap[clean]) {
       playScanBeep("success");
       setCurrentUser(fallbackMap[clean]);
+      setOnlyMyOrders(fallbackMap[clean].role === "confirmateur");
       setLoginPin("");
       setLoginError(false);
       setActiveTab("orders");
     } else {
       playScanBeep("error");
       setLoginError(true);
+    }
+  };
+
+  // Anti-doublon 1 : Répartition équitable (Round-Robin) de toutes les nouvelles commandes non attribuées
+  const distributeOrdersToConfirmateurs = async () => {
+    const confirmateurs = staffList.filter((s) => s.role === "confirmateur");
+    if (confirmateurs.length === 0) {
+      return alert("Aucun confirmateur actif dans Équipe & PIN. Ajoutez d'abord vos confirmateurs.");
+    }
+
+    const unassigned = orders.filter(
+      (o) => ["nouvelle", "confirmation"].includes(o.status) && !o.assigned_confirmateur
+    );
+    if (unassigned.length === 0) {
+      return alert("Toutes les nouvelles commandes sont déjà attribuées à un confirmateur.");
+    }
+
+    for (let i = 0; i < unassigned.length; i++) {
+      const ord = unassigned[i];
+      const assignee = confirmateurs[i % confirmateurs.length];
+      await supabase
+        .from("orders")
+        .update({
+          assigned_confirmateur: assignee.full_name,
+          sub_status: `Attribuée à ${assignee.full_name}`,
+        })
+        .eq("id", ord.id);
+
+      await logOrderAudit({
+        order_id: ord.id,
+        order_reference: ord.reference,
+        action_label: "Attribution automatique (Anti-doublon)",
+        from_status: ord.status,
+        to_status: ord.status,
+        details: `Assignée à ${assignee.full_name}`,
+      });
+    }
+
+    playScanBeep("success");
+    await loadAll(true);
+    alert(`${unassigned.length} commande(s) répartie(s) équitablement entre ${confirmateurs.length} confirmateur(s).`);
+  };
+
+  // Anti-doublon 2 : Verrouiller immédiatement une commande pour soi avant d'appeler le client
+  const claimOrderForMe = async (order: any) => {
+    if (!currentUser) return;
+    if (order.assigned_confirmateur && order.assigned_confirmateur !== currentUser.full_name && role !== "admin") {
+      playScanBeep("error");
+      return alert(`Attention : cette commande est déjà prise en charge par ${order.assigned_confirmateur} !`);
+    }
+
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        assigned_confirmateur: currentUser.full_name,
+        status: order.status === "nouvelle" ? "confirmation" : order.status,
+        sub_status: `En appel par ${currentUser.full_name}`,
+      })
+      .eq("id", order.id);
+
+    if (!error) {
+      playScanBeep("success");
+      await logOrderAudit({
+        order_id: order.id,
+        order_reference: order.reference,
+        action_label: "Prise en charge appel (Verrouillage)",
+        from_status: order.status,
+        to_status: "confirmation",
+        details: `Verrouillée par ${currentUser.full_name}`,
+      });
+      await loadAll(true);
     }
   };
 
@@ -333,7 +408,6 @@ export default function EcoManagerProERP() {
     await loadAll(true);
   };
 
-  // Sauvegarde complète (Backup JSON de toute la base : commandes, produits, historique, équipe)
   const exportFullBackupJSON = () => {
     const backup = {
       exported_at: new Date().toISOString(),
@@ -645,6 +719,7 @@ export default function EcoManagerProERP() {
         subtotal_amount: subtotal,
         shipping_fee: Number(newForm.shipping_fee),
         status: "nouvelle",
+        assigned_confirmateur: role === "confirmateur" ? currentUser?.full_name : null,
         sub_status: `Créée par ${currentUser?.full_name || "Admin"}`,
       })
       .select()
@@ -746,6 +821,9 @@ export default function EcoManagerProERP() {
 
     for (const order of targets) {
       const payload: any = { status: nextStatus, sub_status: stampedSubStatus };
+      if (nextStatus === "preparation" && !order.assigned_confirmateur && currentUser) {
+        payload.assigned_confirmateur = currentUser.full_name;
+      }
       if (courierId) payload.courier_id = courierId;
       if (reason) payload.cancel_or_return_reason = reason;
       const { error } = await supabase.from("orders").update(payload).eq("id", order.id);
@@ -799,6 +877,50 @@ export default function EcoManagerProERP() {
     await loadAll(true);
   };
 
+  // Calcul des statistiques et performances individuelles de chaque employé
+  const employeeStats = useMemo(() => {
+    const members =
+      staffList.length > 0
+        ? staffList
+        : [
+            { id: "1", full_name: "Admin (Gérant)", role: "admin", pin_code: "0000" },
+            { id: "2", full_name: "Confirmateur 1", role: "confirmateur", pin_code: "1111" },
+            { id: "3", full_name: "Préparateur 1", role: "preparateur", pin_code: "2222" },
+          ];
+
+    return members.map((st) => {
+      const name = st.full_name;
+      const assignedToMe = orders.filter((o) => o.assigned_confirmateur === name);
+      const confirmedByMe = orderLogs.filter(
+        (l) => l.actor_role?.startsWith(name) && l.to_status === "preparation"
+      ).length;
+      const cancelledByMe = orderLogs.filter(
+        (l) => l.actor_role?.startsWith(name) && l.to_status === "annulee"
+      ).length;
+      const preparedByMe = orderLogs.filter(
+        (l) => l.actor_role?.startsWith(name) && (l.to_status === "dispatch" || l.to_status === "en_livraison")
+      ).length;
+      const qrScansByMe = stockMovements.filter(
+        (m) => m.actor_name?.startsWith(name) && m.movement_type === "sortie_qr"
+      ).length;
+
+      const totalTreated = confirmedByMe + cancelledByMe;
+      const confirmRate = totalTreated > 0 ? Math.round((confirmedByMe / totalTreated) * 100) : 0;
+      const estimatedBonus = confirmedByMe * bonusPerConfirm + preparedByMe * bonusPerPrep;
+
+      return {
+        ...st,
+        assignedCount: assignedToMe.length,
+        confirmedCount: confirmedByMe,
+        cancelledCount: cancelledByMe,
+        confirmRate,
+        preparedCount: preparedByMe,
+        qrScansCount: qrScansByMe,
+        estimatedBonus,
+      };
+    });
+  }, [staffList, orders, orderLogs, stockMovements, bonusPerConfirm, bonusPerPrep]);
+
   const counts = useMemo(() => {
     const map: Record<string, number> = { all: orders.length, nouvelle: 0, confirmation: 0, preparation: 0, dispatch: 0, en_livraison: 0, livree: 0, retour: 0, annulee: 0 };
     let revenue = 0;
@@ -811,7 +933,13 @@ export default function EcoManagerProERP() {
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      if (role === "confirmateur" && !["nouvelle", "confirmation"].includes(o.status)) return false;
+      if (role === "confirmateur") {
+        if (!["nouvelle", "confirmation"].includes(o.status)) return false;
+        if (onlyMyOrders && currentUser) {
+          // Affiche uniquement les commandes attribuées à ce confirmateur ou celles encore libres
+          if (o.assigned_confirmateur && o.assigned_confirmateur !== currentUser.full_name) return false;
+        }
+      }
       if (role === "preparateur" && !["preparation", "dispatch", "retour"].includes(o.status)) return false;
       if (role === "livreur" && !["dispatch", "en_livraison", "livree", "retour"].includes(o.status)) return false;
       if (statusFilter !== "all" && o.status !== statusFilter) return false;
@@ -826,7 +954,7 @@ export default function EcoManagerProERP() {
       }
       return true;
     });
-  }, [orders, role, statusFilter, colRef, colPhone, colWilaya, colCommune, colCourier, globalSearch]);
+  }, [orders, role, onlyMyOrders, currentUser, statusFilter, colRef, colPhone, colWilaya, colCommune, colCourier, globalSearch]);
 
   const displayedStockMovements = useMemo(() => {
     if (selectedProductHistorySku === "ALL") return stockMovements;
@@ -835,7 +963,7 @@ export default function EcoManagerProERP() {
 
   const exportCSV = () => {
     const rows = [
-      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Articles & Cadeaux", "Total COD (DZD)", "Statut", "Derniere Action", "Livreur"],
+      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Articles & Cadeaux", "Total COD (DZD)", "Statut", "Confirmateur Attribue", "Derniere Action", "Livreur"],
       ...filteredOrders.map((o) => {
         const itemsSummary = (o.order_items || [])
           .map((it: any) => {
@@ -844,7 +972,7 @@ export default function EcoManagerProERP() {
             return `${it.quantity}x ${pName}${isGift ? " [CADEAU]" : ""}`;
           })
           .join(" + ");
-        return [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, itemsSummary, o.total_cod, o.status, o.sub_status, o.couriers?.name || "-"];
+        return [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, itemsSummary, o.total_cod, o.status, o.assigned_confirmateur || "-", o.sub_status, o.couriers?.name || "-"];
       }),
     ];
     const csv = rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
@@ -1002,7 +1130,6 @@ export default function EcoManagerProERP() {
 
   const selectedOrdersObjects = orders.filter((o) => selectedIds.includes(o.id));
 
-  // ÉCRAN DE DÉMARRAGE SÉCURISÉ PAR CODE PIN INDIVIDUEL
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#0F3D3A] flex items-center justify-center p-4">
@@ -1111,7 +1238,6 @@ export default function EcoManagerProERP() {
             </>
           )}
 
-          {/* Badge de l'employé connecté */}
           <div className="flex items-center gap-1.5 bg-teal-950/90 px-2.5 py-1 rounded-md border border-teal-700 text-xs">
             <span className="font-bold text-emerald-300 truncate max-w-[140px]">{currentActorLabel}</span>
             <button
@@ -1154,10 +1280,17 @@ export default function EcoManagerProERP() {
             )}
 
             {role === "admin" && (
-              <button onClick={() => setActiveTab("webhook")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "webhook" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
-                <Globe className="w-4 h-4 shrink-0 text-emerald-600" />
-                <span className="hidden md:inline truncate">Site Web & API</span>
-              </button>
+              <>
+                <button onClick={() => setActiveTab("team")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "team" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
+                  <Award className="w-4 h-4 shrink-0 text-purple-600" />
+                  <span className="hidden md:inline truncate">Équipe & Primes</span>
+                  <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{employeeStats.length}</span>
+                </button>
+                <button onClick={() => setActiveTab("webhook")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "webhook" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
+                  <Globe className="w-4 h-4 shrink-0 text-emerald-600" />
+                  <span className="hidden md:inline truncate">Site Web & API</span>
+                </button>
+              </>
             )}
           </nav>
           <div className="hidden md:block px-4 py-2 border-t border-slate-100 text-[11px] text-slate-400">Lina Literie • Ain Naadja</div>
@@ -1205,6 +1338,29 @@ export default function EcoManagerProERP() {
 
               <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {role === "admin" && (
+                    <button
+                      onClick={distributeOrdersToConfirmateurs}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1"
+                      title="Répartir équitablement les commandes libres entre les confirmateurs (Anti-doublon)"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" /> Répartir aux confirmateurs
+                    </button>
+                  )}
+
+                  {role === "confirmateur" && (
+                    <button
+                      onClick={() => setOnlyMyOrders(!onlyMyOrders)}
+                      className={`px-2.5 py-1 rounded text-xs font-bold border flex items-center gap-1 ${
+                        onlyMyOrders
+                          ? "bg-teal-700 text-white border-teal-800"
+                          : "bg-white text-slate-700 border-slate-300"
+                      }`}
+                    >
+                      {onlyMyOrders ? "Mes commandes + Libres" : "Toutes les commandes"}
+                    </button>
+                  )}
+
                   <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "preparation", "Confirmée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Confirmer ({selectedIds.length})
                   </button>
@@ -1245,7 +1401,7 @@ export default function EcoManagerProERP() {
                         <th className="p-2.5">Wilaya</th>
                         <th className="p-2.5">Commune</th>
                         <th className="p-2.5">Produits & COD</th>
-                        <th className="p-2.5">Statut & Opérateur</th>
+                        <th className="p-2.5">Statut & Suivi Équipe</th>
                         <th className="p-2.5">Livreur</th>
                         <th className="p-2.5 text-center w-44">Actions</th>
                       </tr>
@@ -1288,6 +1444,10 @@ export default function EcoManagerProERP() {
                           const thisOrderLogs = orderLogs.filter((l) => l.order_id === order.id);
                           const waPhone = formatWA(order.customer_phone);
                           const pill = statusPill(order.status);
+                          const lockedByOther =
+                            order.assigned_confirmateur &&
+                            order.assigned_confirmateur !== currentUser.full_name &&
+                            role === "confirmateur";
 
                           return (
                             <React.Fragment key={order.id}>
@@ -1335,9 +1495,16 @@ export default function EcoManagerProERP() {
                                   </div>
                                   <div className="font-extrabold text-emerald-700 mt-0.5">{Number(order.total_cod).toLocaleString()} DZD</div>
                                 </td>
-                                <td className="p-2.5 whitespace-nowrap">
-                                  <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${pill.cls}`}>{pill.label}</span>
-                                  <div className="text-[10px] font-semibold text-slate-600 mt-0.5">{order.sub_status}</div>
+                                <td className="p-2.5 whitespace-nowrap space-y-1">
+                                  <div>
+                                    <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${pill.cls}`}>{pill.label}</span>
+                                  </div>
+                                  {order.assigned_confirmateur && (
+                                    <div className="inline-flex items-center gap-1 bg-indigo-50 text-indigo-800 border border-indigo-200 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                                      👤 {order.assigned_confirmateur}
+                                    </div>
+                                  )}
+                                  <div className="text-[10px] font-semibold text-slate-500">{order.sub_status}</div>
                                 </td>
                                 <td className="p-2.5 whitespace-nowrap">{order.couriers ? <span className="font-bold">{order.couriers.name}</span> : <span className="text-slate-400 italic">Non assigné</span>}</td>
                                 <td className="p-2">
@@ -1345,9 +1512,27 @@ export default function EcoManagerProERP() {
                                     <button onClick={() => setPrintDoc({ type: "label", order })} className="w-full bg-rose-600 hover:bg-rose-700 text-white py-1 px-2 rounded text-[11px] font-bold flex items-center justify-center gap-1">
                                       Étiquette <Printer className="w-3 h-3" />
                                     </button>
+
                                     {(order.status === "nouvelle" || order.status === "confirmation") && (
-                                      <button onClick={() => transitionMany([order], "preparation", "Confirmée")} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Confirmer</button>
+                                      <>
+                                        {!order.assigned_confirmateur && (
+                                          <button
+                                            onClick={() => claimOrderForMe(order)}
+                                            className="w-full bg-sky-600 hover:bg-sky-700 text-white py-1 px-2 rounded text-[11px] font-bold flex items-center justify-center gap-1"
+                                          >
+                                            <Hand className="w-3 h-3" /> Prendre en charge
+                                          </button>
+                                        )}
+                                        <button
+                                          disabled={Boolean(lockedByOther)}
+                                          onClick={() => transitionMany([order], "preparation", "Confirmée")}
+                                          className="w-full disabled:opacity-40 bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold"
+                                        >
+                                          Confirmer
+                                        </button>
+                                      </>
                                     )}
+
                                     {order.status === "preparation" && (
                                       <button onClick={() => { setDispatchTargets([order]); setSelectedCourierId(couriers[0]?.id || ""); }} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Expédier</button>
                                     )}
@@ -1499,7 +1684,6 @@ export default function EcoManagerProERP() {
                 </div>
               </div>
 
-              {/* Barre de Scan QR avec Bip sonore et Caméra iPhone/Android */}
               <div className="bg-white border border-teal-200 rounded-xl p-4 space-y-3 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
@@ -1550,7 +1734,6 @@ export default function EcoManagerProERP() {
                 )}
               </div>
 
-              {/* Tableau des produits */}
               <div className="bg-white border rounded-xl overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-100 uppercase">
@@ -1597,7 +1780,6 @@ export default function EcoManagerProERP() {
                 </table>
               </div>
 
-              {/* Traçabilité complète par produit */}
               <div className="bg-white border rounded-xl overflow-hidden shadow-sm">
                 <div className="px-4 py-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1688,6 +1870,93 @@ export default function EcoManagerProERP() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* ONGLET PERFORMANCE ÉQUIPE & CALCUL DES PRIMES */}
+          {activeTab === "team" && role === "admin" && (
+            <div className="p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Award className="w-5 h-5 text-purple-600" /> Performance des Employés & Calcul des Primes
+                  </h2>
+                  <p className="text-xs text-slate-500">Suivi individuel des confirmations, préparations de colis et scans QR.</p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border text-xs">
+                  <label className="flex items-center gap-1.5 font-semibold">
+                    Prime / Confirmation :
+                    <input
+                      type="number"
+                      min={0}
+                      value={bonusPerConfirm}
+                      onChange={(e) => setBonusPerConfirm(Number(e.target.value))}
+                      className="w-20 border rounded px-2 py-1 text-center font-bold"
+                    />
+                    DZD
+                  </label>
+                  <span className="text-slate-300">|</span>
+                  <label className="flex items-center gap-1.5 font-semibold">
+                    Prime / Préparation :
+                    <input
+                      type="number"
+                      min={0}
+                      value={bonusPerPrep}
+                      onChange={(e) => setBonusPerPrep(Number(e.target.value))}
+                      className="w-20 border rounded px-2 py-1 text-center font-bold"
+                    />
+                    DZD
+                  </label>
+                  <button
+                    onClick={() => setShowStaffModal(true)}
+                    className="ml-2 bg-[#134E4A] text-white px-3 py-1.5 rounded-lg font-bold"
+                  >
+                    Gérer l&apos;équipe
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white border rounded-xl overflow-x-auto shadow-sm">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-100 uppercase text-[11px]">
+                    <tr>
+                      <th className="p-3">Employé</th>
+                      <th className="p-3">Poste</th>
+                      <th className="p-3 text-center">Commandes Attribuées</th>
+                      <th className="p-3 text-center">Confirmées</th>
+                      <th className="p-3 text-center">Annulées</th>
+                      <th className="p-3 text-center">Taux Confirmation</th>
+                      <th className="p-3 text-center">Colis Préparés / Expédiés</th>
+                      <th className="p-3 text-center">Scans QR Stock</th>
+                      <th className="p-3 text-right">Prime Estimée (DZD)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {employeeStats.map((emp) => (
+                      <tr key={emp.id} className="hover:bg-slate-50">
+                        <td className="p-3 font-bold text-slate-900">{emp.full_name}</td>
+                        <td className="p-3 capitalize">
+                          <span className="bg-slate-100 border px-2 py-0.5 rounded font-semibold">{emp.role}</span>
+                        </td>
+                        <td className="p-3 text-center font-bold">{emp.assignedCount}</td>
+                        <td className="p-3 text-center font-extrabold text-emerald-700">{emp.confirmedCount}</td>
+                        <td className="p-3 text-center font-bold text-rose-600">{emp.cancelledCount}</td>
+                        <td className="p-3 text-center">
+                          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold">
+                            {emp.confirmRate}%
+                          </span>
+                        </td>
+                        <td className="p-3 text-center font-extrabold text-indigo-700">{emp.preparedCount}</td>
+                        <td className="p-3 text-center font-bold text-teal-700">{emp.qrScansCount}</td>
+                        <td className="p-3 text-right font-black text-emerald-700 text-sm">
+                          {emp.estimatedBonus.toLocaleString()} DZD
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

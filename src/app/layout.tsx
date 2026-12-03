@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 // @ts-ignore
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18n";
+
 export const metadata: Metadata = {
-  title: "EcoManager - OMS & WMS E-commerce",
+  title: "EcoManager - Lina Literie",
   description: "Gestion des commandes, stock au dispatch, livreurs et retours",
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({
