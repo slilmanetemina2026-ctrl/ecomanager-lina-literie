@@ -11,11 +11,11 @@
   scrollbar-width: none;
 }
 
-/* Règles d'impression A4 strictes (Page 1 : Bon de Livraison | Page 2 : Attestation de Garantie) */
+/* Règles d'impression A4 strictes (1 page BL + 1 page Attestation de Garantie = 2 feuilles exactement) */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm;
+    margin: 6mm;
   }
 
   html,
@@ -33,7 +33,6 @@
     display: none !important;
   }
 
-  /* Libérer totalement la fenêtre d'impression du mode fixed/scroll pour autoriser plusieurs pages A4 */
   .print-modal-wrapper {
     position: static !important;
     inset: auto !important;
@@ -61,21 +60,26 @@
     margin: 0 !important;
   }
 
-  /* Forcer 1 feuille A4 pleine par document */
+  /* Hauteur calibrée à 262mm pour tenir sur 1 seule feuille A4 sans déborder sur une 3e page */
   .a4-sheet {
     display: flex !important;
     flex-direction: column !important;
     justify-content: space-between !important;
     width: 100% !important;
-    height: 277mm !important;
-    min-height: 277mm !important;
-    max-height: 277mm !important;
+    height: 262mm !important;
+    min-height: 262mm !important;
+    max-height: 262mm !important;
+    overflow: hidden !important;
     box-sizing: border-box !important;
     page-break-after: always !important;
     break-after: page !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
     margin: 0 !important;
+  }
+
+  .a4-sheet > div {
+    padding: 14px 18px !important;
   }
 
   .a4-sheet:last-child {
