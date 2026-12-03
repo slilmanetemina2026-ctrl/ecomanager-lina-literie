@@ -29,6 +29,8 @@ import {
   FileSpreadsheet,
   SlidersHorizontal,
   Gift,
+  Download,
+  Upload,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
@@ -414,6 +416,77 @@ export default function EcoManagerProERP() {
     a.click();
   };
 
+  const exportStockTemplateCSV = () => {
+    const rows = [
+      ["SKU", "Produit", "Variante", "Prix_Achat_DZD", "Prix_Vente_DZD", "Stock_Actuel", "Quantite_Entree_Jour"],
+      ...variants.map((v) => [
+        v.sku,
+        v.products?.name_fr || "",
+        v.label_fr || "Standard",
+        Number(v.cost_price || 0),
+        Number(v.sale_price || 0),
+        Number(v.stock_physical || 0),
+        0,
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((val) => `"${String(val ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+    a.download = `stock-tarifs-lina-literie-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  };
+
+  const handleImportStockCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length < 2) {
+      alert("Fichier vide ou invalide.");
+      e.target.value = "";
+      return;
+    }
+
+    const sep = lines[0].includes(";") ? ";" : ",";
+    let updatedCount = 0;
+    let addedUnits = 0;
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(sep).map((c) => c.replace(/^"|"$/g, "").trim());
+      const sku = (cols[0] || "").toUpperCase();
+      if (!sku) continue;
+
+      const existing = variants.find((v) => String(v.sku || "").toUpperCase() === sku);
+      if (!existing) continue;
+
+      const newCost = cols[3] !== undefined && cols[3] !== "" ? Number(cols[3].replace(/\s/g, "")) : Number(existing.cost_price || 0);
+      const newSale = cols[4] !== undefined && cols[4] !== "" ? Number(cols[4].replace(/\s/g, "")) : Number(existing.sale_price || 0);
+      const qtyIn = cols[6] !== undefined && cols[6] !== "" ? Number(cols[6].replace(/\s/g, "")) : 0;
+
+      const baseStock = cols[5] !== undefined && cols[5] !== "" ? Number(cols[5].replace(/\s/g, "")) : Number(existing.stock_physical || 0);
+      const finalStock = qtyIn > 0 ? Number(existing.stock_physical || 0) + qtyIn : baseStock;
+
+      const { error } = await supabase
+        .from("product_variants")
+        .update({
+          cost_price: isNaN(newCost) ? existing.cost_price : newCost,
+          sale_price: isNaN(newSale) ? existing.sale_price : newSale,
+          stock_physical: isNaN(finalStock) ? existing.stock_physical : finalStock,
+        })
+        .eq("id", existing.id);
+
+      if (!error) {
+        updatedCount++;
+        if (qtyIn > 0) addedUnits += qtyIn;
+      }
+    }
+
+    e.target.value = "";
+    await loadAll();
+    alert(`Importation terminée : ${updatedCount} produit(s) mis à jour${addedUnits > 0 ? ` (+${addedUnits} unités ajoutées au stock)` : ""}.`);
+  };
+
   const statusPill = (s: Status) => {
     const map: Record<Status, { label: string; cls: string }> = {
       nouvelle: { label: "Nouvelle", cls: "bg-sky-100 text-sky-800 border-sky-200" },
@@ -790,11 +863,29 @@ export default function EcoManagerProERP() {
 
           {activeTab === "stock" && (
             <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold">Produits, Tarifs & Stock</h2>
-                {role === "admin" && (
-                  <button onClick={() => setShowProductModal(true)} className="bg-[#134E4A] text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Ajouter Produit / Tarif</button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={exportStockTemplateCSV}
+                    className="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Download className="w-4 h-4 text-teal-700" /> Exporter Excel (Prix & Stock)
+                  </button>
+
+                  {role === "admin" && (
+                    <>
+                      <label className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                        <Upload className="w-4 h-4" /> Importer Excel (MàJ / Entrée Stock)
+                        <input type="file" accept=".csv,.txt" onChange={handleImportStockCSV} className="hidden" />
+                      </label>
+
+                      <button onClick={() => setShowProductModal(true)} className="bg-[#134E4A] text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5">
+                        <Plus className="w-4 h-4" /> Ajouter Produit / Tarif
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="bg-white border rounded-xl overflow-x-auto">
                 <table className="w-full text-xs text-left">
