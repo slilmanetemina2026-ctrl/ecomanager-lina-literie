@@ -3,7 +3,7 @@
 import React from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { BrandLogo } from "@/components/BrandLogo";
-import { Plus, Trash2, Gift } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 
 export function ErpModals({
   wilayas,
@@ -42,7 +42,6 @@ export function ErpModals({
   printDoc,
   setPrintDoc,
 }: any) {
-  // Calcul dynamique du sous-total et du Total COD pour une nouvelle commande
   const newDraftItems =
     newForm.items && newForm.items.length > 0
       ? newForm.items
@@ -58,7 +57,6 @@ export function ErpModals({
 
   const newTotalCod = newSubtotal + Number(newForm.shipping_fee || 0);
 
-  // Calcul dynamique du sous-total et du Total COD lors de la modification d'une commande
   const editItems = editingOrder?.order_items || [];
   const editSubtotal = editItems.reduce((sum: number, item: any) => {
     const isGift = item.item_type === "cadeau";
@@ -120,7 +118,6 @@ export function ErpModals({
 
             <input required placeholder="Adresse complète *" value={newForm.address} onChange={(e) => setNewForm({ ...newForm, address: e.target.value })} className="w-full border rounded-lg p-2 text-sm" />
 
-            {/* Section Articles & Cadeaux */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase text-slate-700">Articles de la commande ({newDraftItems.length})</span>
@@ -232,7 +229,6 @@ export function ErpModals({
               </div>
             </div>
 
-            {/* Récapitulatif financier */}
             <div className="bg-teal-950 text-white rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>Sous-total articles : <strong>{newSubtotal.toLocaleString()} DZD</strong></div>
               <div>Livraison : <strong>{Number(newForm.shipping_fee || 0).toLocaleString()} DZD</strong></div>
@@ -268,7 +264,6 @@ export function ErpModals({
 
             <input required value={editingOrder.address} onChange={(e) => setEditingOrder({ ...editingOrder, address: e.target.value })} className="w-full border rounded-lg p-2 text-sm" />
 
-            {/* Édition des articles et cadeaux de la commande */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase text-slate-700">Articles & Cadeaux ({editItems.length})</span>
@@ -486,14 +481,43 @@ export function ErpModals({
 
       {printDoc && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 overflow-auto">
-          <div className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="no-print flex justify-between items-center border-b pb-3">
-              <h3 className="font-bold">Aperçu avant impression</h3>
+              <h3 className="font-bold">
+                {printDoc.type === "product_qr"
+                  ? `Étiquettes QR Produits (${printDoc.items?.length || 0} étiquette(s) à coller)`
+                  : "Aperçu avant impression"}
+              </h3>
               <div className="flex gap-2">
                 <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-1.5 rounded-lg text-xs font-bold">Imprimer</button>
                 <button onClick={() => setPrintDoc(null)} className="border px-3 py-1.5 rounded-lg text-xs">Fermer</button>
               </div>
             </div>
+
+            {printDoc.type === "product_qr" && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {(printDoc.items || []).map((lbl: any, idx: number) => {
+                  const qrPayload = JSON.stringify({
+                    sku: lbl.sku,
+                    produit: lbl.productName,
+                    date: lbl.dateInjection,
+                  });
+                  return (
+                    <div key={idx} className="border-2 border-black rounded-lg p-3 flex flex-col items-center text-center text-black bg-white break-inside-avoid">
+                      <span className="text-[10px] font-black uppercase tracking-wider mb-1">LINA LITERIE</span>
+                      <QRCodeSVG value={qrPayload} size={105} level="M" />
+                      {/* Nom du produit et date clairement mentionnés sous le QR pour éviter toute erreur de collage */}
+                      <div className="mt-2 pt-1.5 border-t border-black w-full">
+                        <p className="text-xs font-black uppercase leading-tight">{lbl.productName}</p>
+                        {lbl.variantLabel && <p className="text-[11px] font-bold">{lbl.variantLabel}</p>}
+                        <p className="text-[10px] font-mono font-bold mt-0.5">SKU: {lbl.sku}</p>
+                        <p className="text-[10px] font-semibold mt-0.5">Entrée stock : {lbl.dateInjection}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {(printDoc.type === "label" || printDoc.type === "bulk_labels") && (
               <div className="space-y-4">
