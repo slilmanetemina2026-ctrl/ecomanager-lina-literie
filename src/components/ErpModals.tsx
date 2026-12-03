@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { BrandLogo } from "@/components/BrandLogo";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Lock, KeyRound } from "lucide-react";
 
 type ThermalSize = "50x30" | "58x40" | "100x150";
 
@@ -43,14 +43,23 @@ export function ErpModals({
   handleUpdateVariant,
   printDoc,
   setPrintDoc,
+  pinPrompt,
+  setPinPrompt,
+  onVerifyPin,
+  showPinSettings,
+  setShowPinSettings,
+  rolePins,
+  setRolePins,
 }: any) {
   const [thermalSize, setThermalSize] = useState<ThermalSize>("50x30");
+  const [pinEntry, setPinEntry] = useState("");
+  const [pinError, setPinError] = useState(false);
 
   const newDraftItems =
     newForm.items && newForm.items.length > 0
       ? newForm.items
       : newForm.variant_id
-      ? [{ variant_id: newForm.variant_id, quantity: newForm.quantity || 1, item_type: "achat" }]
+      ? [{ variant_id: newForm.variant_id, quantity: newForm.quantity || 1, item_type: "achat", sku_query: "" }]
       : [];
 
   const newSubtotal = newDraftItems.reduce((sum: number, item: any) => {
@@ -103,8 +112,125 @@ export function ErpModals({
 
   const activeThermal = thermalConfig[thermalSize];
 
+  // Recherche instantanée par SKU dans une ligne de commande
+  const matchVariantBySku = (rawSku: string) => {
+    const clean = rawSku.trim().toUpperCase();
+    if (!clean) return null;
+    return (
+      variants.find((v: any) => String(v.sku || "").toUpperCase() === clean) ||
+      variants.find((v: any) => String(v.sku || "").toUpperCase().startsWith(clean))
+    );
+  };
+
   return (
     <>
+      {/* Modale de vérification Code PIN employé */}
+      {pinPrompt && (
+        <div className="no-print fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const ok = onVerifyPin(pinEntry);
+              if (ok) {
+                setPinEntry("");
+                setPinError(false);
+              } else {
+                setPinError(true);
+              }
+            }}
+            className="bg-white rounded-xl max-w-xs w-full p-6 space-y-4 text-center shadow-2xl"
+          >
+            <div className="w-12 h-12 rounded-full bg-teal-50 border border-teal-200 text-[#134E4A] flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-slate-900">Code PIN Requis</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Saisissez le code PIN personnel pour accéder au poste <strong>{pinPrompt.targetRoleLabel}</strong>.
+              </p>
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus
+              required
+              placeholder="••••"
+              value={pinEntry}
+              onChange={(e) => {
+                setPinEntry(e.target.value);
+                setPinError(false);
+              }}
+              className="w-full border-2 border-teal-600 rounded-lg p-2.5 text-center text-xl font-mono tracking-[0.5em] focus:outline-none"
+            />
+            {pinError && <p className="text-xs font-bold text-rose-600">Code PIN incorrect. Réessayez.</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPinPrompt(null);
+                  setPinEntry("");
+                  setPinError(false);
+                }}
+                className="flex-1 py-2 text-xs border rounded-lg font-semibold"
+              >
+                Annuler
+              </button>
+              <button type="submit" className="flex-1 py-2 text-xs bg-[#134E4A] text-white font-bold rounded-lg">
+                Valider
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modale Admin : Configuration des Codes PIN par poste */}
+      {showPinSettings && (
+        <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-bold text-base flex items-center gap-2 text-[#134E4A]">
+                <KeyRound className="w-4 h-4" /> Codes PIN par Employé / Poste
+              </h3>
+              <button type="button" onClick={() => setShowPinSettings(false)} className="text-slate-400 font-bold">✕</button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Définissez le code PIN demandé lors du changement de poste pour sécuriser la traçabilité.
+            </p>
+            <div className="space-y-2.5 text-xs">
+              {[
+                { key: "admin", label: "Admin (Gérant)" },
+                { key: "confirmateur", label: "Confirmateur" },
+                { key: "preparateur", label: "Préparateur" },
+                { key: "livreur", label: "Livreur" },
+              ].map((item) => (
+                <div key={item.key} className="flex items-center justify-between bg-slate-50 p-2.5 rounded-lg border">
+                  <span className="font-bold text-slate-800">{item.label}</span>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={rolePins[item.key] || ""}
+                    onChange={(e) => {
+                      const updated = { ...rolePins, [item.key]: e.target.value };
+                      setRolePins(updated);
+                      if (typeof window !== "undefined") {
+                        localStorage.setItem("ecomanager_role_pins", JSON.stringify(updated));
+                      }
+                    }}
+                    className="w-28 border rounded px-2.5 py-1 text-center font-mono font-bold bg-white"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-2">
+              <button onClick={() => setShowPinSettings(false)} className="px-4 py-2 text-xs bg-[#134E4A] text-white font-bold rounded-lg">
+                Enregistrer les PIN
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {dispatchTargets.length > 0 && (
         <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4">
@@ -135,9 +261,9 @@ export function ErpModals({
 
       {showNewModal && (
         <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form onSubmit={createOrder} className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
+          <form onSubmit={createOrder} className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between border-b pb-2">
-              <h3 className="font-bold text-base text-[#134E4A]">Nouvelle Commande (Multi-produits & Cadeaux)</h3>
+              <h3 className="font-bold text-base text-[#134E4A]">Nouvelle Commande (Multi-produits, SKU rapide & Cadeaux)</h3>
               <button type="button" onClick={() => setShowNewModal(false)} className="text-slate-400 hover:text-slate-700 text-sm font-bold">✕</button>
             </div>
 
@@ -160,10 +286,10 @@ export function ErpModals({
                 <button
                   type="button"
                   onClick={() => {
-                    const defaultId = variants[0]?.id || "";
+                    const defaultVar = variants[0];
                     setNewForm({
                       ...newForm,
-                      items: [...newDraftItems, { variant_id: defaultId, quantity: 1, item_type: "achat" }],
+                      items: [...newDraftItems, { variant_id: defaultVar?.id || "", quantity: 1, item_type: "achat", sku_query: defaultVar?.sku || "" }],
                     });
                   }}
                   className="bg-[#134E4A] hover:bg-teal-800 text-white px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1"
@@ -180,23 +306,46 @@ export function ErpModals({
 
                   return (
                     <div key={index} className={`grid grid-cols-12 gap-2 items-center p-2 rounded-lg border ${isGift ? "bg-amber-50/80 border-amber-300" : "bg-white border-slate-200"}`}>
+                      {/* Champ SKU rapide : taper le SKU sélectionne automatiquement le produit */}
+                      <div className="col-span-4 sm:col-span-2">
+                        <input
+                          type="text"
+                          placeholder="SKU..."
+                          value={item.sku_query !== undefined ? item.sku_query : selectedVar?.sku || ""}
+                          onChange={(e) => {
+                            const typedSku = e.target.value;
+                            const found = matchVariantBySku(typedSku);
+                            const updated = [...newDraftItems];
+                            updated[index] = {
+                              ...updated[index],
+                              sku_query: typedSku,
+                              variant_id: found ? found.id : updated[index].variant_id,
+                            };
+                            setNewForm({ ...newForm, items: updated });
+                          }}
+                          className="w-full border border-teal-500 rounded p-1.5 text-xs font-mono font-bold uppercase bg-teal-50/40"
+                          title="Tapez le SKU pour afficher le produit automatiquement"
+                        />
+                      </div>
+
                       <select
                         value={item.variant_id}
                         onChange={(e) => {
+                          const v = variants.find((x: any) => x.id === e.target.value);
                           const updated = [...newDraftItems];
-                          updated[index] = { ...updated[index], variant_id: e.target.value };
+                          updated[index] = { ...updated[index], variant_id: e.target.value, sku_query: v?.sku || "" };
                           setNewForm({ ...newForm, items: updated });
                         }}
-                        className="col-span-12 sm:col-span-5 border rounded p-1.5 text-xs bg-white"
+                        className="col-span-8 sm:col-span-4 border rounded p-1.5 text-xs bg-white font-medium"
                       >
                         {variants.map((v: any) => (
                           <option key={v.id} value={v.id}>
-                            {v.products?.name_fr} — {v.label_fr} ({Number(v.sale_price).toLocaleString()} DZD)
+                            [{v.sku}] {v.products?.name_fr} — {v.label_fr} ({Number(v.sale_price).toLocaleString()} DZD)
                           </option>
                         ))}
                       </select>
 
-                      <div className="col-span-4 sm:col-span-2">
+                      <div className="col-span-3 sm:col-span-2">
                         <input
                           type="number"
                           min={1}
@@ -211,7 +360,7 @@ export function ErpModals({
                         />
                       </div>
 
-                      <div className="col-span-5 sm:col-span-3">
+                      <div className="col-span-6 sm:col-span-2">
                         <select
                           value={item.item_type || "achat"}
                           onChange={(e) => {
@@ -222,7 +371,7 @@ export function ErpModals({
                           className={`w-full border rounded p-1.5 text-xs font-bold ${isGift ? "bg-amber-100 text-amber-900 border-amber-400" : "bg-emerald-50 text-emerald-900 border-emerald-300"}`}
                         >
                           <option value="achat">🛒 Achat</option>
-                          <option value="cadeau">🎁 Cadeau (0 DZD)</option>
+                          <option value="cadeau">🎁 Cadeau</option>
                         </select>
                       </div>
 
@@ -281,7 +430,7 @@ export function ErpModals({
 
       {editingOrder && (
         <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form onSubmit={handleUpdateOrder} className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
+          <form onSubmit={handleUpdateOrder} className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-base">Modifier {editingOrder.reference}</h3>
               <button type="button" onClick={() => setEditingOrder(null)} className="text-slate-400 hover:text-slate-700 text-sm font-bold">✕</button>
@@ -314,6 +463,7 @@ export function ErpModals({
                         ...editItems,
                         {
                           variant_id: defaultVar.id,
+                          sku_query: defaultVar.sku,
                           quantity: 1,
                           unit_price: defaultVar.sale_price,
                           unit_cost: defaultVar.cost_price,
@@ -331,8 +481,30 @@ export function ErpModals({
               <div className="space-y-2">
                 {editItems.map((item: any, index: number) => {
                   const isGift = item.item_type === "cadeau" || Number(item.unit_price) === 0;
+                  const currentVar = variants.find((x: any) => x.id === item.variant_id);
                   return (
                     <div key={index} className={`grid grid-cols-12 gap-2 items-center p-2 rounded-lg border ${isGift ? "bg-amber-50/80 border-amber-300" : "bg-white border-slate-200"}`}>
+                      <div className="col-span-4 sm:col-span-2">
+                        <input
+                          type="text"
+                          placeholder="SKU..."
+                          value={item.sku_query !== undefined ? item.sku_query : currentVar?.sku || ""}
+                          onChange={(e) => {
+                            const typedSku = e.target.value;
+                            const found = matchVariantBySku(typedSku);
+                            const updated = [...editItems];
+                            updated[index] = {
+                              ...updated[index],
+                              sku_query: typedSku,
+                              variant_id: found ? found.id : updated[index].variant_id,
+                              unit_price: isGift ? 0 : Number((found || currentVar)?.sale_price || 0),
+                            };
+                            setEditingOrder({ ...editingOrder, order_items: updated });
+                          }}
+                          className="w-full border border-teal-500 rounded p-1.5 text-xs font-mono font-bold uppercase bg-teal-50/40"
+                        />
+                      </div>
+
                       <select
                         value={item.variant_id}
                         onChange={(e) => {
@@ -341,15 +513,16 @@ export function ErpModals({
                           updated[index] = {
                             ...updated[index],
                             variant_id: e.target.value,
+                            sku_query: v?.sku || "",
                             unit_price: isGift ? 0 : Number(v?.sale_price || 0),
                           };
                           setEditingOrder({ ...editingOrder, order_items: updated });
                         }}
-                        className="col-span-12 sm:col-span-6 border rounded p-1.5 text-xs bg-white"
+                        className="col-span-8 sm:col-span-4 border rounded p-1.5 text-xs bg-white"
                       >
                         {variants.map((v: any) => (
                           <option key={v.id} value={v.id}>
-                            {v.products?.name_fr} — {v.label_fr} ({Number(v.sale_price).toLocaleString()} DZD)
+                            [{v.sku}] {v.products?.name_fr} — {v.label_fr} ({Number(v.sale_price).toLocaleString()} DZD)
                           </option>
                         ))}
                       </select>
@@ -563,7 +736,6 @@ export function ErpModals({
                     >
                       <span className="text-[8px] font-black uppercase tracking-wider">LINA LITERIE</span>
                       <QRCodeSVG value={qrPayload} size={activeThermal.qrSize} level="M" />
-                      {/* Nom du produit et date mentionnés clairement sous le QR pour éviter toute erreur de collage */}
                       <div className="mt-1 pt-1 border-t border-black w-full">
                         <p className={`${activeThermal.titleCls} uppercase`}>{lbl.productName}</p>
                         {lbl.variantLabel && <p className={activeThermal.subCls}>{lbl.variantLabel}</p>}

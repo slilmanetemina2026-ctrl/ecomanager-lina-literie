@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import jsQR from "jsqr";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { ensureInitialData } from "@/lib/seed";
@@ -36,6 +37,10 @@ import {
   History,
   ArrowDownLeft,
   ArrowUpRight,
+  Camera,
+  Clock,
+  User,
+  KeyRound,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
@@ -45,6 +50,7 @@ export interface OrderDraftItem {
   variant_id: string;
   quantity: number;
   item_type: "achat" | "cadeau";
+  sku_query?: string;
 }
 
 function formatWA(phone: string) {
@@ -52,9 +58,21 @@ function formatWA(phone: string) {
   return d.startsWith("0") && d.length === 10 ? `213${d.slice(1)}` : d;
 }
 
+const DEFAULT_PINS: Record<Role, string> = {
+  admin: "0000",
+  confirmateur: "1111",
+  preparateur: "2222",
+  livreur: "3333",
+};
+
 export default function EcoManagerProERP() {
   const { lang, setLang, t } = useI18n();
   const [role, setRole] = useState<Role>("admin");
+  const [operatorName, setOperatorName] = useState<string>("");
+  const [rolePins, setRolePins] = useState<Record<Role, string>>(DEFAULT_PINS);
+  const [pinPrompt, setPinPrompt] = useState<{ targetRole: Role; targetRoleLabel: string } | null>(null);
+  const [showPinSettings, setShowPinSettings] = useState(false);
+
   const [activeTab, setActiveTab] = useState<"orders" | "couriers" | "stock" | "webhook">("orders");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [loading, setLoading] = useState(true);
@@ -74,12 +92,18 @@ export default function EcoManagerProERP() {
   const [orders, setOrders] = useState<any[]>([]);
   const [settlements, setSettlements] = useState<any[]>([]);
   const [stockMovements, setStockMovements] = useState<any[]>([]);
+  const [orderLogs, setOrderLogs] = useState<any[]>([]);
+  const [selectedProductHistorySku, setSelectedProductHistorySku] = useState<string>("ALL");
 
   const [webhookSecret, setWebhookSecret] = useState("lina-literie-2026");
   const [webhookTestLoading, setWebhookTestLoading] = useState(false);
 
   const [scanInput, setScanInput] = useState("");
   const [scanFeedback, setScanFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [showNewModal, setShowNewModal] = useState(false);
   const [editingOrder, setEditingOrder] = useState<any | null>(null);
@@ -126,23 +150,85 @@ export default function EcoManagerProERP() {
     items: [] as OrderDraftItem[],
   });
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("ecomanager_role_pins");
+        if (saved) setRolePins({ ...DEFAULT_PINS, ...JSON.parse(saved) });
+      } catch {
+        // Ignorer
+      }
+    }
+  }, []);
+
+  const currentActorLabel = useMemo(() => {
+    const roleLabel =
+      role === "admin"
+        ? "Admin (Gérant)"
+        : role === "confirmateur"
+        ? "Confirmateur"
+        : role === "preparateur"
+        ? "Préparateur"
+        : "Livreur";
+    return operatorName.trim() ? `${operatorName.trim()} (${roleLabel})` : roleLabel;
+  }, [role, operatorName]);
+
+  const requestRoleChange = (nextRole: Role) => {
+    const labels: Record<Role, string> = {
+      admin: "Admin (Gérant)",
+      confirmateur: "Confirmateur",
+      preparateur: "Préparateur",
+      livreur: "Livreur",
+    };
+    setPinPrompt({ targetRole: nextRole, targetRoleLabel: labels[nextRole] });
+  };
+
+  const handleVerifyPin = (enteredPin: string) => {
+    if (!pinPrompt) return false;
+    const expected = rolePins[pinPrompt.targetRole] || DEFAULT_PINS[pinPrompt.targetRole];
+    if (enteredPin.trim() === expected) {
+      setRole(pinPrompt.targetRole);
+      setActiveTab("orders");
+      setPinPrompt(null);
+      return true;
+    }
+    return false;
+  };
+
   const logStockMovement = async (params: {
     variant_id: string;
     sku: string;
     product_name: string;
-    movement_type: "entree" | "sortie_qr";
+    movement_type: "entree" | "sortie_qr" | "commande_expediee" | "retour_stock";
     quantity: number;
     stock_after: number;
     note?: string;
   }) => {
-    await supabase.from("stock_movements").insert(params);
+    await supabase.from("stock_movements").insert({
+      ...params,
+      actor_name: currentActorLabel,
+    });
+  };
+
+  const logOrderAudit = async (params: {
+    order_id: string;
+    order_reference: string;
+    action_label: string;
+    from_status?: string;
+    to_status?: string;
+    details?: string;
+  }) => {
+    await supabase.from("order_audit_logs").insert({
+      ...params,
+      actor_role: currentActorLabel,
+    });
   };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       await ensureInitialData();
-      const [wRes, vRes, cRes, oRes, sRes, mRes] = await Promise.all([
+      const [wRes, vRes, cRes, oRes, sRes, mRes, aRes] = await Promise.all([
         supabase.from("wilayas").select("*").order("code"),
         supabase.from("product_variants").select("*, products(id, name_fr, name_ar, category)").order("created_at", { ascending: false }),
         supabase.from("couriers").select("*").order("created_at"),
@@ -151,7 +237,8 @@ export default function EcoManagerProERP() {
           .select("*, wilayas(name_fr, name_ar), couriers(name, phone, kind), order_items(*, product_variants(sku, label_fr, sale_price, products(name_fr, name_ar)))")
           .order("created_at", { ascending: false }),
         supabase.from("courier_settlements").select("*"),
-        supabase.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(100),
+        supabase.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(250),
+        supabase.from("order_audit_logs").select("*").order("created_at", { ascending: false }).limit(300),
       ]);
 
       if (wRes.data) setWilayas(wRes.data);
@@ -161,7 +248,7 @@ export default function EcoManagerProERP() {
           setNewForm((f) => ({
             ...f,
             variant_id: vRes.data[0].id,
-            items: [{ variant_id: vRes.data[0].id, quantity: 1, item_type: "achat" }],
+            items: [{ variant_id: vRes.data[0].id, sku_query: vRes.data[0].sku, quantity: 1, item_type: "achat" }],
           }));
         }
       }
@@ -172,6 +259,7 @@ export default function EcoManagerProERP() {
       if (oRes.data) setOrders(oRes.data);
       if (sRes.data) setSettlements(sRes.data);
       if (mRes.data) setStockMovements(mRes.data);
+      if (aRes.data) setOrderLogs(aRes.data);
     } finally {
       setLoading(false);
     }
@@ -180,6 +268,134 @@ export default function EcoManagerProERP() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+  }, []);
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, [stopCamera]);
+
+  // Compatible iPhone Safari & Android Chrome grâce à jsQR
+  const startPhoneCameraScan = async () => {
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("La caméra nécessite une connexion HTTPS (ouvre l'adresse Vercel sur ton téléphone).");
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+
+      setTimeout(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        video.setAttribute("playsinline", "true");
+        video.play().catch(() => {});
+
+        const scanInterval = setInterval(async () => {
+          if (!videoRef.current || !streamRef.current) {
+            clearInterval(scanInterval);
+            return;
+          }
+          const v = videoRef.current;
+          if (v.readyState !== v.HAVE_ENOUGH_DATA) return;
+
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+          canvas.width = v.videoWidth;
+          canvas.height = v.videoHeight;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+
+          ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const qrCode = jsQR(imageData.data, imageData.width, imageData.height, {
+            inversionAttempts: "dontInvert",
+          });
+
+          if (qrCode && qrCode.data) {
+            clearInterval(scanInterval);
+            stopCamera();
+            await processStockOutCode(qrCode.data);
+          }
+        }, 300);
+      }, 250);
+    } catch {
+      alert("Accès caméra refusé ou indisponible sur cet appareil.");
+    }
+  };
+
+  const processStockOutCode = async (rawCode: string) => {
+    const raw = rawCode.trim();
+    if (!raw) return;
+
+    let extractedSku = raw.toUpperCase();
+    let scannedDate = "";
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.sku) extractedSku = String(parsed.sku).toUpperCase();
+      if (parsed?.date) scannedDate = String(parsed.date);
+    } catch {
+      // SKU brut
+    }
+
+    const target = variants.find((v) => String(v.sku || "").toUpperCase() === extractedSku);
+    if (!target) {
+      setScanFeedback({ ok: false, msg: `Code inconnu : "${extractedSku}". Aucun produit trouvé.` });
+      setScanInput("");
+      return;
+    }
+
+    const currentStock = Number(target.stock_physical || 0);
+    if (currentStock <= 0) {
+      setScanFeedback({ ok: false, msg: `Stock déjà à 0 pour ${target.products?.name_fr} (${target.sku}) !` });
+      setScanInput("");
+      return;
+    }
+
+    const nextStock = currentStock - 1;
+    const { error } = await supabase
+      .from("product_variants")
+      .update({ stock_physical: nextStock })
+      .eq("id", target.id);
+
+    setScanInput("");
+    if (error) {
+      setScanFeedback({ ok: false, msg: `Erreur base de données : ${error.message}` });
+      return;
+    }
+
+    await logStockMovement({
+      variant_id: target.id,
+      sku: target.sku,
+      product_name: `${target.products?.name_fr || "Produit"} (${target.label_fr || "Standard"})`,
+      movement_type: "sortie_qr",
+      quantity: 1,
+      stock_after: nextStock,
+      note: scannedDate ? `Sortie Scan QR (étiquette du ${scannedDate})` : "Sortie par Scan QR",
+    });
+
+    setScanFeedback({
+      ok: true,
+      msg: `Sortie enregistrée (-1) par ${currentActorLabel} : ${target.products?.name_fr} (${target.label_fr}) • Nouveau stock : ${nextStock}`,
+    });
+    await loadAll();
+  };
+
+  const handleScanStockOut = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await processStockOutCode(scanInput);
+  };
 
   const handleCreateCourier = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,6 +489,17 @@ export default function EcoManagerProERP() {
       .update({ sku: editingVariant.sku, label_fr: editingVariant.label_fr, cost_price: Number(editingVariant.cost_price), sale_price: Number(editingVariant.sale_price), stock_physical: Number(editingVariant.stock_physical) })
       .eq("id", editingVariant.id);
     if (error) return alert("Erreur : " + error.message);
+
+    await logStockMovement({
+      variant_id: editingVariant.id,
+      sku: editingVariant.sku,
+      product_name: `${editingVariant.products?.name_fr} (${editingVariant.label_fr})`,
+      movement_type: "entree",
+      quantity: 0,
+      stock_after: Number(editingVariant.stock_physical),
+      note: `Modification fiche (Prix vente: ${editingVariant.sale_price} DZD, Stock: ${editingVariant.stock_physical})`,
+    });
+
     setEditingVariant(null);
     await loadAll();
   };
@@ -297,6 +524,7 @@ export default function EcoManagerProERP() {
 
     let subtotal = 0;
     const rowsToInsert: any[] = [];
+    const summaryLabels: string[] = [];
 
     for (const item of activeItems) {
       const variant = variants.find((v) => v.id === item.variant_id);
@@ -305,6 +533,7 @@ export default function EcoManagerProERP() {
       const isGift = item.item_type === "cadeau";
       const unitPrice = isGift ? 0 : Number(variant.sale_price || 0);
       subtotal += unitPrice * qty;
+      summaryLabels.push(`${qty}x [${variant.sku}] ${variant.products?.name_fr}${isGift ? " [Cadeau]" : ""}`);
       rowsToInsert.push({
         variant_id: variant.id,
         quantity: qty,
@@ -333,6 +562,15 @@ export default function EcoManagerProERP() {
     if (error || !order) return alert("Erreur : " + error?.message);
 
     await supabase.from("order_items").insert(rowsToInsert.map((r) => ({ ...r, order_id: order.id })));
+
+    await logOrderAudit({
+      order_id: order.id,
+      order_reference: order.reference,
+      action_label: "Création de la commande",
+      to_status: "Nouvelle",
+      details: `Client: ${newForm.customer_name} • Articles: ${summaryLabels.join(", ")} • Total: ${subtotal + Number(newForm.shipping_fee)} DZD`,
+    });
+
     setShowNewModal(false);
     setNewForm({
       ...newForm,
@@ -341,7 +579,7 @@ export default function EcoManagerProERP() {
       commune: "",
       address: "",
       quantity: 1,
-      items: variants[0] ? [{ variant_id: variants[0].id, quantity: 1, item_type: "achat" }] : [],
+      items: variants[0] ? [{ variant_id: variants[0].id, sku_query: variants[0].sku, quantity: 1, item_type: "achat" }] : [],
     });
     await loadAll();
   };
@@ -389,6 +627,16 @@ export default function EcoManagerProERP() {
       })
       .eq("id", editingOrder.id);
     if (error) return alert("Erreur : " + error.message);
+
+    await logOrderAudit({
+      order_id: editingOrder.id,
+      order_reference: editingOrder.reference,
+      action_label: "Modification de la commande",
+      from_status: editingOrder.status,
+      to_status: editingOrder.status,
+      details: `Mise à jour client / adresse / articles (Nouveau sous-total : ${subtotal.toLocaleString()} DZD)`,
+    });
+
     setEditingOrder(null);
     await loadAll();
   };
@@ -403,6 +651,8 @@ export default function EcoManagerProERP() {
   };
 
   const transitionMany = async (targets: any[], nextStatus: Status, subStatus: string, courierId?: string, reason?: string) => {
+    const courierObj = courierId ? couriers.find((c) => c.id === courierId) : null;
+
     for (const order of targets) {
       const payload: any = { status: nextStatus, sub_status: subStatus };
       if (courierId) payload.courier_id = courierId;
@@ -411,6 +661,47 @@ export default function EcoManagerProERP() {
       if (error) {
         alert(`Erreur sur ${order.reference} : ${error.message}`);
         break;
+      }
+
+      await logOrderAudit({
+        order_id: order.id,
+        order_reference: order.reference,
+        action_label: `Changement d'étape : ${order.status} → ${nextStatus}`,
+        from_status: order.status,
+        to_status: nextStatus,
+        details: courierObj ? `Livreur attribué : ${courierObj.name} (${subStatus})` : subStatus,
+      });
+
+      if ((nextStatus === "dispatch" || nextStatus === "en_livraison") && !order.is_stock_deducted) {
+        for (const it of order.order_items || []) {
+          const v = variants.find((x) => x.id === it.variant_id);
+          if (v) {
+            await logStockMovement({
+              variant_id: v.id,
+              sku: v.sku,
+              product_name: `${v.products?.name_fr || "Article"} (${v.label_fr || "Standard"})`,
+              movement_type: "commande_expediee",
+              quantity: Number(it.quantity || 1),
+              stock_after: Math.max(0, Number(v.stock_physical || 0) - Number(it.quantity || 1)),
+              note: `Expédition commande ${order.reference} (${order.customer_name})`,
+            });
+          }
+        }
+      } else if (nextStatus === "retour" && subStatus === "retour_recu_bon_etat") {
+        for (const it of order.order_items || []) {
+          const v = variants.find((x) => x.id === it.variant_id);
+          if (v) {
+            await logStockMovement({
+              variant_id: v.id,
+              sku: v.sku,
+              product_name: `${v.products?.name_fr || "Article"} (${v.label_fr || "Standard"})`,
+              movement_type: "retour_stock",
+              quantity: Number(it.quantity || 1),
+              stock_after: Number(v.stock_physical || 0) + Number(it.quantity || 1),
+              note: `Réintégration retour commande ${order.reference}`,
+            });
+          }
+        }
       }
     }
     setSelectedIds([]);
@@ -445,6 +736,11 @@ export default function EcoManagerProERP() {
       return true;
     });
   }, [orders, role, statusFilter, colRef, colPhone, colWilaya, colCommune, colCourier, globalSearch]);
+
+  const displayedStockMovements = useMemo(() => {
+    if (selectedProductHistorySku === "ALL") return stockMovements;
+    return stockMovements.filter((m) => String(m.sku).toUpperCase() === selectedProductHistorySku.toUpperCase());
+  }, [stockMovements, selectedProductHistorySku]);
 
   const exportCSV = () => {
     const rows = [
@@ -563,73 +859,16 @@ export default function EcoManagerProERP() {
     }
   };
 
-  const handleScanStockOut = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = scanInput.trim();
-    if (!raw) return;
-
-    let extractedSku = raw.toUpperCase();
-    let scannedDate = "";
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed?.sku) extractedSku = String(parsed.sku).toUpperCase();
-      if (parsed?.date) scannedDate = String(parsed.date);
-    } catch {
-      // Le scanner a envoyé directement le SKU
-    }
-
-    const target = variants.find((v) => String(v.sku || "").toUpperCase() === extractedSku);
-    if (!target) {
-      setScanFeedback({ ok: false, msg: `Code inconnu : "${extractedSku}". Aucun produit trouvé.` });
-      setScanInput("");
-      return;
-    }
-
-    const currentStock = Number(target.stock_physical || 0);
-    if (currentStock <= 0) {
-      setScanFeedback({ ok: false, msg: `Stock déjà à 0 pour ${target.products?.name_fr} (${target.sku}) !` });
-      setScanInput("");
-      return;
-    }
-
-    const nextStock = currentStock - 1;
-    const { error } = await supabase
-      .from("product_variants")
-      .update({ stock_physical: nextStock })
-      .eq("id", target.id);
-
-    setScanInput("");
-    if (error) {
-      setScanFeedback({ ok: false, msg: `Erreur base de données : ${error.message}` });
-      return;
-    }
-
-    await logStockMovement({
-      variant_id: target.id,
-      sku: target.sku,
-      product_name: `${target.products?.name_fr || "Produit"} (${target.label_fr || "Standard"})`,
-      movement_type: "sortie_qr",
-      quantity: 1,
-      stock_after: nextStock,
-      note: scannedDate ? `Sortie Scan QR (étiquette du ${scannedDate})` : "Sortie par Scan QR",
-    });
-
-    setScanFeedback({
-      ok: true,
-      msg: `Sortie enregistrée (-1) : ${target.products?.name_fr} (${target.label_fr}) • Nouveau stock : ${nextStock}`,
-    });
-    await loadAll();
-  };
-
   const exportMovementsCSV = () => {
     const rows = [
-      ["Date & Heure", "Type", "SKU", "Produit", "Quantite", "Stock_Apres", "Note"],
-      ...stockMovements.map((m) => [
+      ["Date & Heure", "Operateur", "Mouvement", "SKU", "Produit", "Quantite", "Stock_Apres", "Note"],
+      ...displayedStockMovements.map((m) => [
         new Date(m.created_at).toLocaleString("fr-DZ"),
-        m.movement_type === "entree" ? "Entrée Stock" : "Sortie Scan QR",
+        m.actor_name || "Admin",
+        m.movement_type,
         m.sku,
         m.product_name,
-        m.movement_type === "entree" ? `+${m.quantity}` : `-${m.quantity}`,
+        m.quantity,
         m.stock_after,
         m.note || "",
       ]),
@@ -637,7 +876,7 @@ export default function EcoManagerProERP() {
     const csv = rows.map((r) => r.map((val) => `"${String(val ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
-    a.download = `historique-mouvements-stock-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `tracabilite-produit-${selectedProductHistorySku}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
   };
 
@@ -692,19 +931,42 @@ export default function EcoManagerProERP() {
           </div>
         )}
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button onClick={loadAll} className="p-1.5 bg-teal-800/80 hover:bg-teal-700 rounded-md border border-teal-600/50">
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-emerald-300" : ""}`} />
           </button>
+
+          <div className="hidden md:flex items-center gap-1 bg-teal-900/90 px-2 py-1 rounded-md border border-teal-700 text-xs">
+            <User className="w-3.5 h-3.5 text-emerald-300" />
+            <input
+              value={operatorName}
+              onChange={(e) => setOperatorName(e.target.value)}
+              placeholder="Votre nom..."
+              className="w-24 bg-transparent text-white placeholder-teal-300/70 focus:outline-none text-xs"
+              title="Nom affiché dans l'historique des modifications"
+            />
+          </div>
+
           <div className="flex items-center gap-1.5 bg-teal-900/90 px-2.5 py-1 rounded-md border border-teal-700 text-xs">
             <UserCheck className="w-3.5 h-3.5 text-emerald-300" />
-            <select value={role} onChange={(e) => { setRole(e.target.value as Role); setActiveTab("orders"); }} className="bg-transparent font-semibold text-white focus:outline-none">
+            <select value={role} onChange={(e) => requestRoleChange(e.target.value as Role)} className="bg-transparent font-semibold text-white focus:outline-none">
               <option value="admin" className="text-slate-900">{t.roles.admin}</option>
               <option value="confirmateur" className="text-slate-900">{t.roles.confirmateur}</option>
               <option value="preparateur" className="text-slate-900">{t.roles.preparateur}</option>
               <option value="livreur" className="text-slate-900">{t.roles.livreur}</option>
             </select>
+            {role === "admin" && (
+              <button
+                type="button"
+                onClick={() => setShowPinSettings(true)}
+                className="ml-1 text-emerald-300 hover:text-white"
+                title="Configurer les codes PIN par employé"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+
           <button onClick={() => setLang(lang === "fr" ? "ar" : "fr")} className="flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-2.5 py-1 rounded-md text-xs">
             <Languages className="w-3.5 h-3.5" /> {lang === "fr" ? "AR" : "FR"}
           </button>
@@ -753,7 +1015,7 @@ export default function EcoManagerProERP() {
                   <button
                     onClick={() => {
                       if (variants[0] && newForm.items.length === 0) {
-                        setNewForm((f) => ({ ...f, items: [{ variant_id: variants[0].id, quantity: 1, item_type: "achat" }] }));
+                        setNewForm((f) => ({ ...f, items: [{ variant_id: variants[0].id, sku_query: variants[0].sku, quantity: 1, item_type: "achat" }] }));
                       }
                       setShowNewModal(true);
                     }}
@@ -867,6 +1129,7 @@ export default function EcoManagerProERP() {
                           const isSelected = selectedIds.includes(order.id);
                           const isExpanded = expandedRowId === order.id;
                           const orderItemsList = order.order_items || [];
+                          const thisOrderLogs = orderLogs.filter((l) => l.order_id === order.id);
                           const waPhone = formatWA(order.customer_phone);
                           const pill = statusPill(order.status);
 
@@ -877,7 +1140,7 @@ export default function EcoManagerProERP() {
                                   <input type="checkbox" checked={isSelected} onChange={() => setSelectedIds((prev) => prev.includes(order.id) ? prev.filter((x) => x !== order.id) : [...prev, order.id])} />
                                 </td>
                                 <td className="p-2.5 text-center">
-                                  <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="w-5 h-5 rounded bg-sky-600 text-white inline-flex items-center justify-center">
+                                  <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="w-5 h-5 rounded bg-sky-600 text-white inline-flex items-center justify-center" title="Voir détails et historique des modifications">
                                     {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                                   </button>
                                 </td>
@@ -952,7 +1215,7 @@ export default function EcoManagerProERP() {
 
                               {isExpanded && (
                                 <tr className="bg-slate-50 border-b">
-                                  <td colSpan={10} className="p-4">
+                                  <td colSpan={10} className="p-4 space-y-3">
                                     <div className="flex flex-wrap items-start justify-between gap-4 text-xs">
                                       <div className="space-y-1.5">
                                         <div><strong>Adresse :</strong> {order.address} | <strong>Articles :</strong> {Number(order.subtotal_amount).toLocaleString()} DZD + <strong>Livraison :</strong> {Number(order.shipping_fee).toLocaleString()} DZD</div>
@@ -961,13 +1224,37 @@ export default function EcoManagerProERP() {
                                             const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
                                             return (
                                               <span key={i} className={`px-2 py-0.5 rounded border ${isGift ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-white border-slate-200"}`}>
-                                                {it.quantity}× {it.product_variants?.products?.name_fr} ({it.product_variants?.label_fr}) — {isGift ? "🎁 CADEAU (0 DZD)" : `${(Number(it.unit_price) * it.quantity).toLocaleString()} DZD`}
+                                                {it.quantity}× [{it.product_variants?.sku}] {it.product_variants?.products?.name_fr} ({it.product_variants?.label_fr}) — {isGift ? "🎁 CADEAU (0 DZD)" : `${(Number(it.unit_price) * it.quantity).toLocaleString()} DZD`}
                                               </span>
                                             );
                                           })}
                                         </div>
                                       </div>
                                       <button onClick={() => setPrintDoc({ type: "bl", order })} className="bg-slate-900 text-white px-3 py-1.5 rounded font-semibold flex items-center gap-1"><Printer className="w-3.5 h-3.5" /> Bon de Livraison (BL)</button>
+                                    </div>
+
+                                    <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+                                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#134E4A]">
+                                        <Clock className="w-3.5 h-3.5" /> Traçabilité & Historique des étapes ({thisOrderLogs.length})
+                                      </div>
+                                      {thisOrderLogs.length === 0 ? (
+                                        <p className="text-[11px] text-slate-400">
+                                          Créée le {new Date(order.created_at).toLocaleString("fr-DZ")} • Statut actuel : {pill.label}
+                                        </p>
+                                      ) : (
+                                        <div className="space-y-1.5">
+                                          {thisOrderLogs.map((log) => (
+                                            <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">
+                                              <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-mono text-slate-500">{new Date(log.created_at).toLocaleString("fr-DZ")}</span>
+                                                <span className="bg-teal-100 text-teal-900 font-bold px-2 py-0.5 rounded">{log.actor_role}</span>
+                                                <span className="font-bold text-slate-800">{log.action_label}</span>
+                                                {log.details && <span className="text-slate-600">— {log.details}</span>}
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
                                     </div>
                                   </td>
                                 </tr>
@@ -1056,29 +1343,49 @@ export default function EcoManagerProERP() {
                 </div>
               </div>
 
-              {/* Barre de Scan QR pour sortie de stock immédiate */}
-              <div className="bg-white border border-teal-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700">
-                    <ScanLine className="w-5 h-5" />
+              {/* Barre de Scan QR (Douchette USB ou Caméra iPhone/Android jsQR) */}
+              <div className="bg-white border border-teal-200 rounded-xl p-4 space-y-3 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700">
+                      <ScanLine className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-bold text-slate-900">Sortie de Stock par Scan QR (iPhone / Android / Douchette)</h3>
+                      <p className="text-[11px] text-slate-500">Scannez l&apos;étiquette collée sur le produit sortant pour déduire -1 et enregistrer l&apos;opération.</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-900">Sortie de Stock par Scan QR</h3>
-                    <p className="text-[11px] text-slate-500">Cliquez dans le champ et scannez l&apos;étiquette QR collée sur le produit sortant pour déduire -1 du stock.</p>
+
+                  <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
+                    <button
+                      type="button"
+                      onClick={cameraOpen ? stopCamera : startPhoneCameraScan}
+                      className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Camera className="w-4 h-4" /> {cameraOpen ? "Fermer Caméra" : "Caméra Téléphone"}
+                    </button>
+
+                    <form onSubmit={handleScanStockOut} className="flex items-center gap-2 flex-1">
+                      <input
+                        value={scanInput}
+                        onChange={(e) => setScanInput(e.target.value)}
+                        placeholder="Scanner le QR code ou taper le SKU..."
+                        className="w-full border-2 border-teal-600 focus:outline-none rounded-lg px-3 py-1.5 text-xs font-mono"
+                      />
+                      <button type="submit" className="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap">
+                        Déduire -1
+                      </button>
+                    </form>
                   </div>
                 </div>
 
-                <form onSubmit={handleScanStockOut} className="flex items-center gap-2 flex-1 max-w-md">
-                  <input
-                    value={scanInput}
-                    onChange={(e) => setScanInput(e.target.value)}
-                    placeholder="Scanner le QR code ou taper le SKU..."
-                    className="w-full border-2 border-teal-600 focus:outline-none rounded-lg px-3 py-1.5 text-xs font-mono"
-                  />
-                  <button type="submit" className="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap">
-                    Déduire -1
-                  </button>
-                </form>
+                <canvas ref={canvasRef} className="hidden" />
+                {cameraOpen && (
+                  <div className="bg-slate-950 rounded-xl p-3 flex flex-col items-center gap-2">
+                    <video ref={videoRef} className="w-full max-w-sm rounded-lg border-2 border-emerald-400" playsInline muted />
+                    <p className="text-[11px] text-emerald-300">Placez le QR code du produit devant la caméra arrière (Safari iPhone & Chrome Android)...</p>
+                  </div>
+                )}
 
                 {scanFeedback && (
                   <div className={`w-full text-xs font-bold px-3 py-2 rounded-lg border ${scanFeedback.ok ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-rose-50 text-rose-800 border-rose-200"}`}>
@@ -1103,7 +1410,7 @@ export default function EcoManagerProERP() {
                   </thead>
                   <tbody className="divide-y">
                     {variants.map((v) => (
-                      <tr key={v.id}>
+                      <tr key={v.id} className={selectedProductHistorySku === v.sku ? "bg-teal-50/60" : ""}>
                         <td className="p-3 font-mono font-bold">{v.sku}</td>
                         <td className="p-3 font-medium">{v.products?.name_fr} — {v.label_fr}</td>
                         <td className="p-3">{Number(v.cost_price).toLocaleString()} DZD</td>
@@ -1111,7 +1418,14 @@ export default function EcoManagerProERP() {
                         <td className="p-3 font-bold">{v.stock_physical}</td>
                         <td className="p-3 font-bold text-emerald-600">{v.stock_physical - v.stock_reserved}</td>
                         <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
-                          <button onClick={() => openSingleQrPrint(v)} className="px-2.5 py-1 bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 rounded font-bold inline-flex items-center gap-1" title="Imprimer étiquettes QR pour ce produit">
+                          <button
+                            onClick={() => setSelectedProductHistorySku(selectedProductHistorySku === v.sku ? "ALL" : v.sku)}
+                            className="px-2.5 py-1 bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 rounded font-bold inline-flex items-center gap-1"
+                            title="Voir le parcours complet de ce produit"
+                          >
+                            <History className="w-3.5 h-3.5" /> Parcours
+                          </button>
+                          <button onClick={() => openSingleQrPrint(v)} className="px-2.5 py-1 bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 rounded font-bold inline-flex items-center gap-1">
                             <QrCode className="w-3.5 h-3.5" /> Étiquettes QR
                           </button>
                           {role === "admin" && (
@@ -1127,68 +1441,90 @@ export default function EcoManagerProERP() {
                 </table>
               </div>
 
-              {/* Historique consultable des entrées & sorties par Scan QR */}
+              {/* Traçabilité complète par produit */}
               <div className="bg-white border rounded-xl overflow-hidden shadow-sm">
                 <div className="px-4 py-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <History className="w-4 h-4 text-[#134E4A]" />
-                    <h3 className="text-xs font-bold uppercase text-slate-800">Historique des Entrées & Sorties Stock ({stockMovements.length})</h3>
+                    <h3 className="text-xs font-bold uppercase text-slate-800">
+                      Traçabilité Complète par Produit ({displayedStockMovements.length})
+                    </h3>
+                    <select
+                      value={selectedProductHistorySku}
+                      onChange={(e) => setSelectedProductHistorySku(e.target.value)}
+                      className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold"
+                    >
+                      <option value="ALL">Tous les produits</option>
+                      {variants.map((v) => (
+                        <option key={v.id} value={v.sku}>
+                          {v.sku} — {v.products?.name_fr} ({v.label_fr})
+                        </option>
+                      ))}
+                    </select>
                   </div>
+
                   <button
                     onClick={exportMovementsCSV}
-                    disabled={stockMovements.length === 0}
+                    disabled={displayedStockMovements.length === 0}
                     className="bg-white disabled:opacity-40 hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Exporter Historique Excel
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Exporter Traçabilité Excel
                   </button>
                 </div>
 
-                <div className="overflow-x-auto max-h-80">
+                <div className="overflow-x-auto max-h-96">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-100 text-[11px] uppercase text-slate-600 sticky top-0">
                       <tr>
                         <th className="p-2.5">Date & Heure</th>
-                        <th className="p-2.5">Mouvement</th>
-                        <th className="p-2.5">SKU</th>
-                        <th className="p-2.5">Produit</th>
-                        <th className="p-2.5 text-center">Quantité</th>
+                        <th className="p-2.5">Personne / Rôle</th>
+                        <th className="p-2.5">Étape / Mouvement</th>
+                        <th className="p-2.5">SKU & Produit</th>
+                        <th className="p-2.5 text-center">Qté</th>
                         <th className="p-2.5 text-center">Stock Après</th>
-                        <th className="p-2.5">Détail / Note</th>
+                        <th className="p-2.5">Détail / Commande</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {stockMovements.length === 0 ? (
+                      {displayedStockMovements.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="p-6 text-center text-slate-400">
-                            Aucun mouvement enregistré pour le moment. Importez une entrée Excel ou scannez un QR code sortant.
+                            Aucun mouvement enregistré pour cette sélection.
                           </td>
                         </tr>
                       ) : (
-                        stockMovements.map((m) => {
-                          const isEntry = m.movement_type === "entree";
+                        displayedStockMovements.map((m) => {
+                          const isPositive = m.movement_type === "entree" || m.movement_type === "retour_stock";
                           return (
                             <tr key={m.id} className="hover:bg-slate-50">
                               <td className="p-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
                                 {new Date(m.created_at).toLocaleString("fr-DZ")}
                               </td>
                               <td className="p-2.5 whitespace-nowrap">
-                                {isEntry ? (
+                                <span className="bg-slate-200 text-slate-800 font-bold px-2 py-0.5 rounded text-[11px]">
+                                  {m.actor_name || "Admin (Gérant)"}
+                                </span>
+                              </td>
+                              <td className="p-2.5 whitespace-nowrap">
+                                {isPositive ? (
                                   <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold text-[11px]">
-                                    <ArrowDownLeft className="w-3 h-3" /> Entrée Stock
+                                    <ArrowDownLeft className="w-3 h-3" /> {m.movement_type === "retour_stock" ? "Retour Stock" : "Entrée Stock"}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 border border-rose-200 px-2 py-0.5 rounded font-bold text-[11px]">
-                                    <ArrowUpRight className="w-3 h-3" /> Sortie Scan QR
+                                    <ArrowUpRight className="w-3 h-3" /> {m.movement_type === "commande_expediee" ? "Commande Expédiée" : "Sortie Scan QR"}
                                   </span>
                                 )}
                               </td>
-                              <td className="p-2.5 font-mono font-bold">{m.sku}</td>
-                              <td className="p-2.5 font-medium">{m.product_name}</td>
-                              <td className={`p-2.5 text-center font-extrabold ${isEntry ? "text-emerald-700" : "text-rose-700"}`}>
-                                {isEntry ? `+${m.quantity}` : `-${m.quantity}`}
+                              <td className="p-2.5">
+                                <span className="font-mono font-bold mr-1.5">{m.sku}</span>
+                                <span className="font-medium">{m.product_name}</span>
+                              </td>
+                              <td className={`p-2.5 text-center font-extrabold ${isPositive ? "text-emerald-700" : "text-rose-700"}`}>
+                                {m.quantity > 0 ? (isPositive ? `+${m.quantity}` : `-${m.quantity}`) : "0"}
                               </td>
                               <td className="p-2.5 text-center font-bold text-slate-800">{m.stock_after}</td>
-                              <td className="p-2.5 text-slate-500">{m.note || "-"}</td>
+                              <td className="p-2.5 text-slate-600">{m.note || "-"}</td>
                             </tr>
                           );
                         })
@@ -1284,6 +1620,13 @@ export default function EcoManagerProERP() {
         handleUpdateVariant={handleUpdateVariant}
         printDoc={printDoc}
         setPrintDoc={setPrintDoc}
+        pinPrompt={pinPrompt}
+        setPinPrompt={setPinPrompt}
+        onVerifyPin={handleVerifyPin}
+        showPinSettings={showPinSettings}
+        setShowPinSettings={setShowPinSettings}
+        rolePins={rolePins}
+        setRolePins={setRolePins}
       />
     </div>
   );
