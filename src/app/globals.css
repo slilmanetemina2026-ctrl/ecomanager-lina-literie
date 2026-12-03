@@ -2,20 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
-
-@media print {
-  .no-print {
-    display: none !important;
-  }
+/* Masquer la barre de défilement horizontale des filtres sur mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Règles d'impression A4 strictes (Page 1 : Bon de Livraison | Page 2 : Attestation de Garantie) */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm;
+    margin: 8mm;
   }
 
+  html,
   body {
+    height: auto !important;
+    overflow: visible !important;
     background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -24,31 +33,48 @@
     display: none !important;
   }
 
+  /* Libérer totalement la fenêtre d'impression du mode fixed/scroll pour autoriser plusieurs pages A4 */
   .print-modal-wrapper {
     position: static !important;
     inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     background: transparent !important;
     padding: 0 !important;
-    overflow: visible !important;
-    max-height: none !important;
+    margin: 0 !important;
   }
 
   .print-modal-card {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;
-    max-width: 100% !important;
-    max-height: none !important;
-    overflow: visible !important;
+    margin: 0 !important;
   }
 
+  /* Forcer 1 feuille A4 pleine par document */
   .a4-sheet {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+    height: 277mm !important;
+    min-height: 277mm !important;
+    max-height: 277mm !important;
+    box-sizing: border-box !important;
     page-break-after: always !important;
     break-after: page !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
-    min-height: 272mm !important;
-    box-sizing: border-box !important;
     margin: 0 !important;
   }
 
