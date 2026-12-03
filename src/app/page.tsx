@@ -33,6 +33,9 @@ import {
   Upload,
   QrCode,
   ScanLine,
+  History,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
@@ -70,6 +73,7 @@ export default function EcoManagerProERP() {
   const [couriers, setCouriers] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [settlements, setSettlements] = useState<any[]>([]);
+  const [stockMovements, setStockMovements] = useState<any[]>([]);
 
   const [webhookSecret, setWebhookSecret] = useState("lina-literie-2026");
   const [webhookTestLoading, setWebhookTestLoading] = useState(false);
@@ -122,11 +126,23 @@ export default function EcoManagerProERP() {
     items: [] as OrderDraftItem[],
   });
 
+  const logStockMovement = async (params: {
+    variant_id: string;
+    sku: string;
+    product_name: string;
+    movement_type: "entree" | "sortie_qr";
+    quantity: number;
+    stock_after: number;
+    note?: string;
+  }) => {
+    await supabase.from("stock_movements").insert(params);
+  };
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       await ensureInitialData();
-      const [wRes, vRes, cRes, oRes, sRes] = await Promise.all([
+      const [wRes, vRes, cRes, oRes, sRes, mRes] = await Promise.all([
         supabase.from("wilayas").select("*").order("code"),
         supabase.from("product_variants").select("*, products(id, name_fr, name_ar, category)").order("created_at", { ascending: false }),
         supabase.from("couriers").select("*").order("created_at"),
@@ -135,6 +151,7 @@ export default function EcoManagerProERP() {
           .select("*, wilayas(name_fr, name_ar), couriers(name, phone, kind), order_items(*, product_variants(sku, label_fr, sale_price, products(name_fr, name_ar)))")
           .order("created_at", { ascending: false }),
         supabase.from("courier_settlements").select("*"),
+        supabase.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(100),
       ]);
 
       if (wRes.data) setWilayas(wRes.data);
@@ -154,6 +171,7 @@ export default function EcoManagerProERP() {
       }
       if (oRes.data) setOrders(oRes.data);
       if (sRes.data) setSettlements(sRes.data);
+      if (mRes.data) setStockMovements(mRes.data);
     } finally {
       setLoading(false);
     }
@@ -202,17 +220,33 @@ export default function EcoManagerProERP() {
 
     const generatedSku = (productForm.sku.trim() || `LINA-${Math.floor(1000 + Math.random() * 9000)}`).toUpperCase();
     const qtyInit = Number(productForm.stock_physical) || 0;
-    const { error: varErr } = await supabase.from("product_variants").insert({
-      product_id: prod.id,
-      sku: generatedSku,
-      label_fr: productForm.label_fr || "Standard",
-      label_ar: productForm.label_ar || productForm.label_fr || "قياسي",
-      cost_price: Number(productForm.cost_price),
-      sale_price: Number(productForm.sale_price),
-      stock_physical: qtyInit,
-      min_stock_alert: Number(productForm.min_stock_alert),
-    });
+    const { data: createdVar, error: varErr } = await supabase
+      .from("product_variants")
+      .insert({
+        product_id: prod.id,
+        sku: generatedSku,
+        label_fr: productForm.label_fr || "Standard",
+        label_ar: productForm.label_ar || productForm.label_fr || "قياسي",
+        cost_price: Number(productForm.cost_price),
+        sale_price: Number(productForm.sale_price),
+        stock_physical: qtyInit,
+        min_stock_alert: Number(productForm.min_stock_alert),
+      })
+      .select()
+      .single();
     if (varErr) return alert("Erreur : " + varErr.message);
+
+    if (qtyInit > 0 && createdVar) {
+      await logStockMovement({
+        variant_id: createdVar.id,
+        sku: generatedSku,
+        product_name: `${productForm.name_fr} (${productForm.label_fr || "Standard"})`,
+        movement_type: "entree",
+        quantity: qtyInit,
+        stock_after: qtyInit,
+        note: "Stock initial création produit",
+      });
+    }
 
     setShowProductModal(false);
     setProductForm({ name_fr: "", name_ar: "", category: "Literie", sku: "", label_fr: "Standard", label_ar: "قياسي", cost_price: 0, sale_price: 0, stock_physical: 10, min_stock_alert: 3 });
@@ -467,7 +501,6 @@ export default function EcoManagerProERP() {
 
     const sep = lines[0].includes(";") ? ";" : ",";
     let updatedCount = 0;
-    let addedUnits = 0;
     const todayStr = new Date().toLocaleDateString("fr-DZ");
     const qrLabelsToPrint: any[] = [];
 
@@ -498,7 +531,16 @@ export default function EcoManagerProERP() {
       if (!error) {
         updatedCount++;
         if (qtyIn > 0) {
-          addedUnits += qtyIn;
+          await logStockMovement({
+            variant_id: existing.id,
+            sku: existing.sku,
+            product_name: `${existing.products?.name_fr || "Produit"} (${existing.label_fr || "Standard"})`,
+            movement_type: "entree",
+            quantity: qtyIn,
+            stock_after: finalStock,
+            note: "Entrée stock via import Excel",
+          });
+
           for (let q = 0; q < qtyIn; q++) {
             qrLabelsToPrint.push({
               sku: existing.sku,
@@ -521,18 +563,19 @@ export default function EcoManagerProERP() {
     }
   };
 
-  // Déduction automatique du stock lors du scan d'une étiquette QR produit sortant
   const handleScanStockOut = async (e: React.FormEvent) => {
     e.preventDefault();
     const raw = scanInput.trim();
     if (!raw) return;
 
     let extractedSku = raw.toUpperCase();
+    let scannedDate = "";
     try {
       const parsed = JSON.parse(raw);
       if (parsed?.sku) extractedSku = String(parsed.sku).toUpperCase();
+      if (parsed?.date) scannedDate = String(parsed.date);
     } catch {
-      // Si le scanner envoie directement le SKU texte
+      // Le scanner a envoyé directement le SKU
     }
 
     const target = variants.find((v) => String(v.sku || "").toUpperCase() === extractedSku);
@@ -561,11 +604,41 @@ export default function EcoManagerProERP() {
       return;
     }
 
+    await logStockMovement({
+      variant_id: target.id,
+      sku: target.sku,
+      product_name: `${target.products?.name_fr || "Produit"} (${target.label_fr || "Standard"})`,
+      movement_type: "sortie_qr",
+      quantity: 1,
+      stock_after: nextStock,
+      note: scannedDate ? `Sortie Scan QR (étiquette du ${scannedDate})` : "Sortie par Scan QR",
+    });
+
     setScanFeedback({
       ok: true,
       msg: `Sortie enregistrée (-1) : ${target.products?.name_fr} (${target.label_fr}) • Nouveau stock : ${nextStock}`,
     });
     await loadAll();
+  };
+
+  const exportMovementsCSV = () => {
+    const rows = [
+      ["Date & Heure", "Type", "SKU", "Produit", "Quantite", "Stock_Apres", "Note"],
+      ...stockMovements.map((m) => [
+        new Date(m.created_at).toLocaleString("fr-DZ"),
+        m.movement_type === "entree" ? "Entrée Stock" : "Sortie Scan QR",
+        m.sku,
+        m.product_name,
+        m.movement_type === "entree" ? `+${m.quantity}` : `-${m.quantity}`,
+        m.stock_after,
+        m.note || "",
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((val) => `"${String(val ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+    a.download = `historique-mouvements-stock-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
   };
 
   const openSingleQrPrint = (v: any) => {
@@ -957,7 +1030,7 @@ export default function EcoManagerProERP() {
           )}
 
           {activeTab === "stock" && (
-            <div className="p-6 space-y-4">
+            <div className="p-6 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold">Produits, Tarifs & Stock</h2>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1014,6 +1087,7 @@ export default function EcoManagerProERP() {
                 )}
               </div>
 
+              {/* Tableau des produits */}
               <div className="bg-white border rounded-xl overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-100 uppercase">
@@ -1051,6 +1125,77 @@ export default function EcoManagerProERP() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Historique consultable des entrées & sorties par Scan QR */}
+              <div className="bg-white border rounded-xl overflow-hidden shadow-sm">
+                <div className="px-4 py-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-[#134E4A]" />
+                    <h3 className="text-xs font-bold uppercase text-slate-800">Historique des Entrées & Sorties Stock ({stockMovements.length})</h3>
+                  </div>
+                  <button
+                    onClick={exportMovementsCSV}
+                    disabled={stockMovements.length === 0}
+                    className="bg-white disabled:opacity-40 hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Exporter Historique Excel
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto max-h-80">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-100 text-[11px] uppercase text-slate-600 sticky top-0">
+                      <tr>
+                        <th className="p-2.5">Date & Heure</th>
+                        <th className="p-2.5">Mouvement</th>
+                        <th className="p-2.5">SKU</th>
+                        <th className="p-2.5">Produit</th>
+                        <th className="p-2.5 text-center">Quantité</th>
+                        <th className="p-2.5 text-center">Stock Après</th>
+                        <th className="p-2.5">Détail / Note</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {stockMovements.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="p-6 text-center text-slate-400">
+                            Aucun mouvement enregistré pour le moment. Importez une entrée Excel ou scannez un QR code sortant.
+                          </td>
+                        </tr>
+                      ) : (
+                        stockMovements.map((m) => {
+                          const isEntry = m.movement_type === "entree";
+                          return (
+                            <tr key={m.id} className="hover:bg-slate-50">
+                              <td className="p-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                                {new Date(m.created_at).toLocaleString("fr-DZ")}
+                              </td>
+                              <td className="p-2.5 whitespace-nowrap">
+                                {isEntry ? (
+                                  <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold text-[11px]">
+                                    <ArrowDownLeft className="w-3 h-3" /> Entrée Stock
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 border border-rose-200 px-2 py-0.5 rounded font-bold text-[11px]">
+                                    <ArrowUpRight className="w-3 h-3" /> Sortie Scan QR
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-2.5 font-mono font-bold">{m.sku}</td>
+                              <td className="p-2.5 font-medium">{m.product_name}</td>
+                              <td className={`p-2.5 text-center font-extrabold ${isEntry ? "text-emerald-700" : "text-rose-700"}`}>
+                                {isEntry ? `+${m.quantity}` : `-${m.quantity}`}
+                              </td>
+                              <td className="p-2.5 text-center font-bold text-slate-800">{m.stock_after}</td>
+                              <td className="p-2.5 text-slate-500">{m.note || "-"}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
