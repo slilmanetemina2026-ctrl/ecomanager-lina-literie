@@ -91,7 +91,7 @@ function playScanBeep(type: "success" | "error") {
       osc.stop(ctx.currentTime + 0.35);
     }
   } catch {
-    // Ignorer si audio bloqué
+    // Ignorer
   }
 }
 
@@ -109,6 +109,7 @@ export default function EcoManagerProERP() {
   const [activeTab, setActiveTab] = useState<"orders" | "couriers" | "stock" | "team" | "webhook">("orders");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [onlyMyOrders, setOnlyMyOrders] = useState<boolean>(false);
+  const [showMobileFilters, setShowMobileFilters] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [realtimeLive, setRealtimeLive] = useState(false);
   const [bonusPerConfirm, setBonusPerConfirm] = useState<number>(50);
@@ -325,7 +326,6 @@ export default function EcoManagerProERP() {
     }
   };
 
-  // Anti-doublon 1 : Répartition équitable (Round-Robin) de toutes les nouvelles commandes non attribuées
   const distributeOrdersToConfirmateurs = async () => {
     const confirmateurs = staffList.filter((s) => s.role === "confirmateur");
     if (confirmateurs.length === 0) {
@@ -365,7 +365,6 @@ export default function EcoManagerProERP() {
     alert(`${unassigned.length} commande(s) répartie(s) équitablement entre ${confirmateurs.length} confirmateur(s).`);
   };
 
-  // Anti-doublon 2 : Verrouiller immédiatement une commande pour soi avant d'appeler le client
   const claimOrderForMe = async (order: any) => {
     if (!currentUser) return;
     if (order.assigned_confirmateur && order.assigned_confirmateur !== currentUser.full_name && role !== "admin") {
@@ -877,7 +876,6 @@ export default function EcoManagerProERP() {
     await loadAll(true);
   };
 
-  // Calcul des statistiques et performances individuelles de chaque employé
   const employeeStats = useMemo(() => {
     const members =
       staffList.length > 0
@@ -936,7 +934,6 @@ export default function EcoManagerProERP() {
       if (role === "confirmateur") {
         if (!["nouvelle", "confirmation"].includes(o.status)) return false;
         if (onlyMyOrders && currentUser) {
-          // Affiche uniquement les commandes attribuées à ce confirmateur ou celles encore libres
           if (o.assigned_confirmateur && o.assigned_confirmateur !== currentUser.full_name) return false;
         }
       }
@@ -1133,14 +1130,14 @@ export default function EcoManagerProERP() {
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#0F3D3A] flex items-center justify-center p-4">
-        <form onSubmit={handlePinLogin} className="bg-white rounded-2xl max-w-sm w-full p-8 shadow-2xl space-y-5 text-center">
+        <form onSubmit={handlePinLogin} className="bg-white rounded-2xl max-w-sm w-full p-7 shadow-2xl space-y-5 text-center">
           <div className="flex justify-center">
             <BrandLogo variant="dark" className="h-12 w-auto" />
           </div>
           <div>
             <h1 className="text-lg font-extrabold text-slate-900">EcoManager • Lina Literie</h1>
             <p className="text-xs text-slate-500 mt-1">
-              Saisissez votre <strong>Code PIN personnel</strong> pour démarrer votre session et tracer vos opérations.
+              Saisissez votre <strong>Code PIN personnel</strong> pour démarrer votre session.
             </p>
           </div>
 
@@ -1184,10 +1181,11 @@ export default function EcoManagerProERP() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-slate-800">
-      <header className="no-print bg-[#134E4A] text-white h-14 px-4 flex items-center justify-between shadow-md z-20">
-        <div className="flex items-center gap-3">
-          <BrandLogo variant="light" className="h-9 w-auto" />
+    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-slate-800 pb-16 md:pb-0">
+      {/* HEADER RESPONSIVE COMPACT SUR TÉLÉPHONE */}
+      <header className="no-print bg-[#134E4A] text-white h-13 md:h-14 px-2.5 md:px-4 flex items-center justify-between shadow-md z-20 sticky top-0">
+        <div className="flex items-center gap-2">
+          <BrandLogo variant="light" className="h-7 md:h-9 w-auto" />
           <div className="hidden sm:flex items-center gap-2 border-l border-teal-700 pl-3">
             <span className="font-extrabold tracking-wide text-sm uppercase">EcoManager</span>
             <span
@@ -1196,9 +1194,8 @@ export default function EcoManagerProERP() {
                   ? "bg-emerald-400/20 text-emerald-200 border-emerald-400/30"
                   : "bg-amber-400/20 text-amber-200 border-amber-400/30"
               }`}
-              title="Synchronisation automatique en temps réel entre tous les postes"
             >
-              <Radio className="w-3 h-3" /> {realtimeLive ? "Synchro Live" : "Connexion..."}
+              <Radio className="w-3 h-3" /> {realtimeLive ? "Live" : "..."}
             </span>
           </div>
         </div>
@@ -1213,68 +1210,69 @@ export default function EcoManagerProERP() {
           </div>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2">
           <button onClick={() => loadAll()} className="p-1.5 bg-teal-800/80 hover:bg-teal-700 rounded-md border border-teal-600/50" title="Actualiser">
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-emerald-300" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-emerald-300" : ""}`} />
           </button>
 
           {role === "admin" && (
             <>
               <button
                 onClick={exportFullBackupJSON}
-                className="hidden md:flex items-center gap-1 bg-teal-800/90 hover:bg-teal-700 text-emerald-200 border border-teal-600 px-2.5 py-1 rounded-md text-xs font-semibold"
-                title="Télécharger une sauvegarde complète de toutes les données"
+                className="hidden lg:flex items-center gap-1 bg-teal-800/90 hover:bg-teal-700 text-emerald-200 border border-teal-600 px-2.5 py-1 rounded-md text-xs font-semibold"
               >
                 <DatabaseBackup className="w-3.5 h-3.5" /> Sauvegarde
               </button>
 
               <button
                 onClick={() => setShowStaffModal(true)}
-                className="flex items-center gap-1 bg-teal-800/90 hover:bg-teal-700 text-white border border-teal-600 px-2.5 py-1 rounded-md text-xs font-semibold"
-                title="Gérer les confirmateurs, préparateurs et leurs codes PIN"
+                className="flex items-center gap-1 bg-teal-800/90 hover:bg-teal-700 text-white border border-teal-600 px-2 py-1 rounded-md text-xs font-semibold"
+                title="Équipe & PIN"
               >
-                <Users className="w-3.5 h-3.5 text-emerald-300" /> <span className="hidden sm:inline">Équipe & PIN</span>
+                <Users className="w-3.5 h-3.5 text-emerald-300" />
+                <span className="hidden md:inline">Équipe & PIN</span>
               </button>
             </>
           )}
 
-          <div className="flex items-center gap-1.5 bg-teal-950/90 px-2.5 py-1 rounded-md border border-teal-700 text-xs">
-            <span className="font-bold text-emerald-300 truncate max-w-[140px]">{currentActorLabel}</span>
+          <div className="flex items-center gap-1 bg-teal-950/90 px-2 py-1 rounded-md border border-teal-700 text-[11px] md:text-xs">
+            <span className="font-bold text-emerald-300 truncate max-w-[85px] sm:max-w-[140px]">{currentUser.full_name}</span>
             <button
               onClick={() => setCurrentUser(null)}
-              className="ml-1 text-rose-300 hover:text-white"
+              className="text-rose-300 hover:text-white"
               title="Verrouiller / Changer d'employé"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <button onClick={() => setLang(lang === "fr" ? "ar" : "fr")} className="flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-2.5 py-1 rounded-md text-xs">
+          <button onClick={() => setLang(lang === "fr" ? "ar" : "fr")} className="flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-2 py-1 rounded-md text-[11px] md:text-xs">
             <Languages className="w-3.5 h-3.5" /> {lang === "fr" ? "AR" : "FR"}
           </button>
         </div>
       </header>
 
       <div className="no-print flex-1 flex">
-        <aside className="w-16 md:w-52 bg-white border-r border-slate-200 flex flex-col justify-between py-3 shrink-0">
+        {/* BARRE LATÉRALE DESKTOP UNIQUEMENT (masquée sur téléphone pour gagner toute la largeur) */}
+        <aside className="hidden md:flex w-52 bg-white border-r border-slate-200 flex-col justify-between py-3 shrink-0">
           <nav className="space-y-1 px-2">
             <button onClick={() => setActiveTab("orders")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "orders" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
               <ShoppingBag className="w-4 h-4 shrink-0 text-teal-700" />
-              <span className="hidden md:inline truncate">Commandes</span>
-              <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{counts.all}</span>
+              <span className="truncate">Commandes</span>
+              <span className="ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{counts.all}</span>
             </button>
 
             {(role === "admin" || role === "preparateur") && (
               <>
                 <button onClick={() => setActiveTab("couriers")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "couriers" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
                   <Truck className="w-4 h-4 shrink-0 text-indigo-600" />
-                  <span className="hidden md:inline truncate">Livreurs & COD</span>
-                  <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{couriers.length}</span>
+                  <span className="truncate">Livreurs & COD</span>
+                  <span className="ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{couriers.length}</span>
                 </button>
                 <button onClick={() => setActiveTab("stock")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "stock" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
                   <Package className="w-4 h-4 shrink-0 text-amber-600" />
-                  <span className="hidden md:inline truncate">Produits & Stock</span>
-                  <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{variants.length}</span>
+                  <span className="truncate">Produits & Stock</span>
+                  <span className="ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{variants.length}</span>
                 </button>
               </>
             )}
@@ -1283,23 +1281,24 @@ export default function EcoManagerProERP() {
               <>
                 <button onClick={() => setActiveTab("team")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "team" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
                   <Award className="w-4 h-4 shrink-0 text-purple-600" />
-                  <span className="hidden md:inline truncate">Équipe & Primes</span>
-                  <span className="hidden md:inline ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{employeeStats.length}</span>
+                  <span className="truncate">Équipe & Primes</span>
+                  <span className="ml-auto bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">{employeeStats.length}</span>
                 </button>
                 <button onClick={() => setActiveTab("webhook")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold ${activeTab === "webhook" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-100"}`}>
                   <Globe className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span className="hidden md:inline truncate">Site Web & API</span>
+                  <span className="truncate">Site Web & API</span>
                 </button>
               </>
             )}
           </nav>
-          <div className="hidden md:block px-4 py-2 border-t border-slate-100 text-[11px] text-slate-400">Lina Literie • Ain Naadja</div>
+          <div className="px-4 py-2 border-t border-slate-100 text-[11px] text-slate-400">Lina Literie • Ain Naadja</div>
         </aside>
 
         <main className="flex-1 min-w-0 flex flex-col">
           {activeTab === "orders" && (
             <>
-              <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-1">
+              {/* BANDEAU STATUTS EN DÉFILEMENT HORIZONTAL COMPACT SUR TÉLÉPHONE */}
+              <div className="bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {(role === "admin" || role === "confirmateur") && (
                   <button
                     onClick={() => {
@@ -1308,7 +1307,7 @@ export default function EcoManagerProERP() {
                       }
                       setShowNewModal(true);
                     }}
-                    className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 mr-2"
+                    className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" /> Ajouter
                   </button>
@@ -1317,58 +1316,80 @@ export default function EcoManagerProERP() {
                 {[
                   { key: "all", label: "Toutes", count: counts.all },
                   { key: "nouvelle", label: "Nouvelles", count: counts.nouvelle },
-                  { key: "confirmation", label: "En confirmation", count: counts.confirmation },
-                  { key: "preparation", label: "En préparation", count: counts.preparation },
-                  { key: "dispatch", label: "En dispatch", count: counts.dispatch },
-                  { key: "en_livraison", label: "En livraison", count: counts.en_livraison },
+                  { key: "confirmation", label: "Confirmation", count: counts.confirmation },
+                  { key: "preparation", label: "Préparation", count: counts.preparation },
+                  { key: "dispatch", label: "Dispatch", count: counts.dispatch },
+                  { key: "en_livraison", label: "Livraison", count: counts.en_livraison },
                   { key: "livree", label: "Livrées", count: counts.livree },
-                  { key: "retour", label: "En retour", count: counts.retour },
+                  { key: "retour", label: "Retours", count: counts.retour },
                   { key: "annulee", label: "Annulées", count: counts.annulee },
                 ].map((tab) => (
                   <button
                     key={tab.key}
                     onClick={() => { setStatusFilter(tab.key); setSelectedIds([]); }}
-                    className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 border-b-2 ${statusFilter === tab.key ? "border-[#134E4A] text-[#134E4A] bg-teal-50/70" : "border-transparent text-slate-600 hover:bg-slate-100"}`}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 border ${
+                      statusFilter === tab.key
+                        ? "border-[#134E4A] text-white bg-[#134E4A]"
+                        : "border-slate-200 text-slate-700 bg-slate-50 hover:bg-slate-100"
+                    }`}
                   >
                     <span>{tab.label}</span>
-                    <span className={`text-[10px] font-bold px-1.5 rounded-full ${statusFilter === tab.key ? "bg-[#134E4A] text-white" : "bg-sky-600 text-white"}`}>{tab.count}</span>
+                    <span className={`text-[10px] font-bold px-1.5 rounded-full ${statusFilter === tab.key ? "bg-white text-[#134E4A]" : "bg-sky-600 text-white"}`}>{tab.count}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
+              {/* BARRE RECHERCHE + BOUTON FILTRES COMPACT SUR TÉLÉPHONE */}
+              <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 left-2.5" />
+                    <input
+                      value={globalSearch}
+                      onChange={(e) => setGlobalSearch(e.target.value)}
+                      placeholder="Rechercher nom, tél, réf..."
+                      className="w-full bg-white pl-8 pr-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                    />
+                  </div>
+
                   {role === "admin" && (
                     <button
                       onClick={distributeOrdersToConfirmateurs}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1"
-                      title="Répartir équitablement les commandes libres entre les confirmateurs (Anti-doublon)"
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
+                      title="Répartir équitablement aux confirmateurs"
                     >
-                      <Shuffle className="w-3.5 h-3.5" /> Répartir aux confirmateurs
+                      <Shuffle className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Répartir</span>
                     </button>
                   )}
 
+                  <button
+                    onClick={() => setShowMobileFilters(!showMobileFilters)}
+                    className="md:hidden bg-white border border-slate-300 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 text-slate-700 shrink-0"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" /> Actions
+                  </button>
+                </div>
+
+                {/* Actions groupées (toujours visibles sur PC, dépliables ou actives si sélection sur téléphone) */}
+                <div className={`${showMobileFilters || selectedIds.length > 0 ? "flex" : "hidden md:flex"} flex-wrap items-center gap-1.5`}>
                   {role === "confirmateur" && (
                     <button
                       onClick={() => setOnlyMyOrders(!onlyMyOrders)}
-                      className={`px-2.5 py-1 rounded text-xs font-bold border flex items-center gap-1 ${
-                        onlyMyOrders
-                          ? "bg-teal-700 text-white border-teal-800"
-                          : "bg-white text-slate-700 border-slate-300"
+                      className={`px-2.5 py-1 rounded text-xs font-bold border ${
+                        onlyMyOrders ? "bg-teal-700 text-white border-teal-800" : "bg-white text-slate-700 border-slate-300"
                       }`}
                     >
-                      {onlyMyOrders ? "Mes commandes + Libres" : "Toutes les commandes"}
+                      {onlyMyOrders ? "Mes commandes + Libres" : "Toutes"}
                     </button>
                   )}
-
                   <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "preparation", "Confirmée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Confirmer ({selectedIds.length})
                   </button>
                   <button disabled={selectedIds.length === 0} onClick={() => { setDispatchTargets(selectedOrdersObjects); setSelectedCourierId(couriers[0]?.id || ""); }} className="bg-white disabled:opacity-40 hover:bg-indigo-50 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
-                    <Truck className="w-3.5 h-3.5 text-indigo-600" /> Changer le livreur
+                    <Truck className="w-3.5 h-3.5 text-indigo-600" /> Livreur
                   </button>
                   <button disabled={selectedIds.length === 0} onClick={() => setPrintDoc({ type: "bulk_labels", ordersList: selectedOrdersObjects })} className="bg-white disabled:opacity-40 hover:bg-rose-50 text-rose-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
-                    <Printer className="w-3.5 h-3.5" /> Imprimer étiquettes
+                    <Printer className="w-3.5 h-3.5" /> Étiquettes
                   </button>
                   <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "en_livraison", "Expédiée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Expédier
@@ -1377,17 +1398,142 @@ export default function EcoManagerProERP() {
                     <XCircle className="w-3.5 h-3.5" /> Annuler
                   </button>
                   <button onClick={exportCSV} className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Exporter Excel
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Excel
                   </button>
-                </div>
-
-                <div className="relative w-52">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2 left-2.5" />
-                  <input value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="Rechercher..." className="w-full bg-white pl-8 pr-2.5 py-1 text-xs border border-slate-300 rounded" />
                 </div>
               </div>
 
-              <div className="p-4 flex-1 overflow-auto">
+              {/* VUE CARTES PROPRES SUR TÉLÉPHONE (md:hidden) */}
+              <div className="md:hidden p-3 space-y-3">
+                {filteredOrders.length === 0 ? (
+                  <div className="bg-white border rounded-xl p-8 text-center text-xs text-slate-500">
+                    Aucune commande trouvée. Appuyez sur <strong>+ Ajouter</strong>.
+                  </div>
+                ) : (
+                  filteredOrders.map((order) => {
+                    const orderItemsList = order.order_items || [];
+                    const waPhone = formatWA(order.customer_phone);
+                    const pill = statusPill(order.status);
+                    const isExpanded = expandedRowId === order.id;
+                    const thisOrderLogs = orderLogs.filter((l) => l.order_id === order.id);
+
+                    return (
+                      <div key={order.id} className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2.5">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(order.id)}
+                              onChange={() => setSelectedIds((prev) => prev.includes(order.id) ? prev.filter((x) => x !== order.id) : [...prev, order.id])}
+                            />
+                            <span className="font-mono font-extrabold text-xs text-slate-900">{order.reference}</span>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${pill.cls}`}>{pill.label}</span>
+                        </div>
+
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-sm text-slate-900">{order.customer_name}</div>
+                            <div className="text-xs text-slate-600">
+                              {order.wilayas?.name_fr || order.wilaya_code} • {order.commune} ({order.delivery_mode})
+                            </div>
+                            {order.assigned_confirmateur && (
+                              <span className="inline-block mt-1 bg-indigo-50 text-indigo-800 border border-indigo-200 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                                👤 {order.assigned_confirmateur}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-right">
+                            <div className="font-black text-sm text-emerald-700">{Number(order.total_cod).toLocaleString()} DZD</div>
+                            <div className="text-[10px] text-slate-500">{order.couriers?.name || "Sans livreur"}</div>
+                          </div>
+                        </div>
+
+                        {/* Liste produits & cadeaux */}
+                        <div className="bg-slate-50 rounded-lg p-2 space-y-1 text-xs">
+                          {orderItemsList.map((it: any, idx: number) => {
+                            const pName = it.product_variants?.products?.[lang === "fr" ? "name_fr" : "name_ar"] || "Article";
+                            const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
+                            return (
+                              <div key={it.id || idx} className="flex items-center justify-between">
+                                <span className="font-medium">{it.quantity}× {pName} ({it.product_variants?.label_fr})</span>
+                                {isGift && <span className="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold">🎁 Cadeau</span>}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Boutons Appel / WhatsApp / Étiquette */}
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <a href={`tel:${order.customer_phone}`} className="bg-blue-600 text-white py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <PhoneCall className="w-3.5 h-3.5" /> Appeler
+                          </a>
+                          {waPhone ? (
+                            <a href={`https://wa.me/${waPhone}`} target="_blank" rel="noopener noreferrer" className="bg-emerald-600 text-white py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                            </a>
+                          ) : (
+                            <div />
+                          )}
+                          <button onClick={() => setPrintDoc({ type: "label", order })} className="bg-rose-600 text-white py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
+                            <Printer className="w-3.5 h-3.5" /> Étiquette
+                          </button>
+                        </div>
+
+                        {/* Actions métier rapides */}
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {(order.status === "nouvelle" || order.status === "confirmation") && (
+                            <>
+                              {!order.assigned_confirmateur && (
+                                <button onClick={() => claimOrderForMe(order)} className="flex-1 bg-sky-600 text-white py-1.5 px-2 rounded-lg text-xs font-bold">
+                                  Prendre
+                                </button>
+                              )}
+                              <button onClick={() => transitionMany([order], "preparation", "Confirmée")} className="flex-1 bg-emerald-600 text-white py-1.5 px-2 rounded-lg text-xs font-bold">
+                                Confirmer
+                              </button>
+                            </>
+                          )}
+                          {order.status === "preparation" && (
+                            <button onClick={() => { setDispatchTargets([order]); setSelectedCourierId(couriers[0]?.id || ""); }} className="flex-1 bg-indigo-600 text-white py-1.5 px-2 rounded-lg text-xs font-bold">
+                              Expédier
+                            </button>
+                          )}
+                          {(order.status === "dispatch" || order.status === "en_livraison") && (
+                            <>
+                              <button onClick={() => transitionMany([order], "livree", "Livrée")} className="flex-1 bg-emerald-600 text-white py-1.5 rounded-lg text-xs font-bold">Livrée</button>
+                              <button onClick={() => transitionMany([order], "retour", "Retour")} className="flex-1 bg-amber-600 text-white py-1.5 rounded-lg text-xs font-bold">Retour</button>
+                            </>
+                          )}
+                          <button onClick={() => setEditingOrder(order)} className="px-2.5 py-1.5 bg-amber-100 text-amber-900 rounded-lg text-xs font-bold">Modifier</button>
+                          <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold">
+                            {isExpanded ? "Masquer" : "Historique"}
+                          </button>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="bg-slate-50 border rounded-lg p-2.5 space-y-1.5 text-[11px]">
+                            <p><strong>Adresse :</strong> {order.address}</p>
+                            <div className="font-bold text-teal-800 pt-1">Traçabilité :</div>
+                            {thisOrderLogs.length === 0 ? (
+                              <p className="text-slate-400">Créée le {new Date(order.created_at).toLocaleString("fr-DZ")}</p>
+                            ) : (
+                              thisOrderLogs.map((log) => (
+                                <div key={log.id} className="bg-white p-1.5 rounded border">
+                                  <span className="font-mono text-slate-500">{new Date(log.created_at).toLocaleString("fr-DZ")}</span> — <strong>{log.actor_role}</strong> : {log.action_label}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* TABLEAU COMPLET DESKTOP UNIQUEMENT (hidden md:block) */}
+              <div className="hidden md:block p-4 flex-1 overflow-auto">
                 <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
                   <table className="w-full text-xs text-left border-collapse">
                     <thead>
@@ -1456,7 +1602,7 @@ export default function EcoManagerProERP() {
                                   <input type="checkbox" checked={isSelected} onChange={() => setSelectedIds((prev) => prev.includes(order.id) ? prev.filter((x) => x !== order.id) : [...prev, order.id])} />
                                 </td>
                                 <td className="p-2.5 text-center">
-                                  <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="w-5 h-5 rounded bg-sky-600 text-white inline-flex items-center justify-center" title="Voir détails et historique des modifications">
+                                  <button onClick={() => setExpandedRowId(isExpanded ? null : order.id)} className="w-5 h-5 rounded bg-sky-600 text-white inline-flex items-center justify-center">
                                     {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                                   </button>
                                 </td>
@@ -1612,11 +1758,11 @@ export default function EcoManagerProERP() {
           )}
 
           {activeTab === "couriers" && (
-            <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold">Livreurs Internes & Sociétés de Livraison</h2>
+            <div className="p-4 md:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm md:text-base font-bold">Livreurs Internes & Sociétés</h2>
                 {role === "admin" && (
-                  <button onClick={() => setShowCourierModal(true)} className="bg-[#134E4A] text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Ajouter Livreur / Société</button>
+                  <button onClick={() => setShowCourierModal(true)} className="bg-[#134E4A] text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Ajouter</button>
                 )}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1627,7 +1773,7 @@ export default function EcoManagerProERP() {
                   const totalCod = delivered.reduce((s, o) => s + Number(o.total_cod || 0), 0);
                   const settled = settlements.filter((s) => s.courier_id === c.id).reduce((sum, s) => sum + Number(s.amount_dzd || 0), 0);
                   return (
-                    <div key={c.id} className="bg-white border rounded-xl p-5 space-y-3">
+                    <div key={c.id} className="bg-white border rounded-xl p-4 md:p-5 space-y-3">
                       <div className="flex justify-between items-start">
                         <div>
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">{c.kind === "interne" ? "Livreur Interne" : "Société"}</span>
@@ -1636,7 +1782,7 @@ export default function EcoManagerProERP() {
                         </div>
                         {role === "admin" && (
                           <div className="flex gap-1">
-                            <button onClick={() => setEditingCourier(c)} className="px-2 py-1 bg-slate-100 rounded text-xs flex items-center gap-1"><Edit3 className="w-3 h-3" /> Modifier</button>
+                            <button onClick={() => setEditingCourier(c)} className="px-2 py-1 bg-slate-100 rounded text-xs flex items-center gap-1"><Edit3 className="w-3 h-3" /></button>
                             <button onClick={() => handleDeleteCourier(c)} className="p-1 text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>
                           </div>
                         )}
@@ -1658,62 +1804,62 @@ export default function EcoManagerProERP() {
           )}
 
           {activeTab === "stock" && (
-            <div className="p-6 space-y-6">
+            <div className="p-4 md:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-bold">Produits, Tarifs & Stock</h2>
+                <h2 className="text-sm md:text-base font-bold">Produits, Tarifs & Stock</h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={exportStockTemplateCSV}
-                    className="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                    className="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5"
                   >
-                    <Download className="w-4 h-4 text-teal-700" /> Exporter Excel (Prix & Stock)
+                    <Download className="w-4 h-4 text-teal-700" /> Exporter Excel
                   </button>
 
                   {role === "admin" && (
                     <>
-                      <label className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                        <Upload className="w-4 h-4" /> Importer Excel (+ Étiquettes QR)
+                      <label className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                        <Upload className="w-4 h-4" /> Importer Excel (+ QR)
                         <input type="file" accept=".csv,.txt" onChange={handleImportStockCSV} className="hidden" />
                       </label>
 
-                      <button onClick={() => setShowProductModal(true)} className="bg-[#134E4A] text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5">
-                        <Plus className="w-4 h-4" /> Ajouter Produit / Tarif
+                      <button onClick={() => setShowProductModal(true)} className="bg-[#134E4A] text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5">
+                        <Plus className="w-4 h-4" /> Produit
                       </button>
                     </>
                   )}
                 </div>
               </div>
 
-              <div className="bg-white border border-teal-200 rounded-xl p-4 space-y-3 shadow-sm">
+              <div className="bg-white border border-teal-200 rounded-xl p-3.5 md:p-4 space-y-3 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700">
+                    <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
                       <ScanLine className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-xs font-bold text-slate-900">Sortie de Stock par Scan QR (Bip sonore + Caméra Téléphone)</h3>
-                      <p className="text-[11px] text-slate-500">Scannez l&apos;étiquette collée sur le produit sortant pour déduire -1 avec confirmation sonore.</p>
+                      <h3 className="text-xs font-bold text-slate-900">Sortie de Stock par Scan QR</h3>
+                      <p className="text-[11px] text-slate-500">Caméra téléphone ou douchette USB (-1 stock + bip).</p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
+                  <div className="flex flex-wrap items-center gap-2 w-full md:w-auto flex-1 max-w-xl">
                     <button
                       type="button"
                       onClick={cameraOpen ? stopCamera : startPhoneCameraScan}
-                      className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                      className="bg-[#134E4A] hover:bg-teal-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
                     >
-                      <Camera className="w-4 h-4" /> {cameraOpen ? "Fermer Caméra" : "Caméra Téléphone"}
+                      <Camera className="w-4 h-4" /> {cameraOpen ? "Fermer" : "Caméra"}
                     </button>
 
                     <form onSubmit={handleScanStockOut} className="flex items-center gap-2 flex-1">
                       <input
                         value={scanInput}
                         onChange={(e) => setScanInput(e.target.value)}
-                        placeholder="Scanner le QR code ou taper le SKU..."
-                        className="w-full border-2 border-teal-600 focus:outline-none rounded-lg px-3 py-1.5 text-xs font-mono"
+                        placeholder="SKU ou QR..."
+                        className="w-full border-2 border-teal-600 focus:outline-none rounded-lg px-2.5 py-1.5 text-xs font-mono"
                       />
-                      <button type="submit" className="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap">
-                        Déduire -1
+                      <button type="submit" className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 rounded-lg text-xs font-bold shrink-0">
+                        -1
                       </button>
                     </form>
                   </div>
@@ -1723,7 +1869,7 @@ export default function EcoManagerProERP() {
                 {cameraOpen && (
                   <div className="bg-slate-950 rounded-xl p-3 flex flex-col items-center gap-2">
                     <video ref={videoRef} className="w-full max-w-sm rounded-lg border-2 border-emerald-400" playsInline muted />
-                    <p className="text-[11px] text-emerald-300">Placez le QR code du produit devant la caméra arrière...</p>
+                    <p className="text-[11px] text-emerald-300">Placez le QR code du produit devant la caméra...</p>
                   </div>
                 )}
 
@@ -1736,42 +1882,34 @@ export default function EcoManagerProERP() {
 
               <div className="bg-white border rounded-xl overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-100 uppercase">
+                  <thead className="bg-slate-100 uppercase text-[10px] md:text-xs">
                     <tr>
-                      <th className="p-3">SKU</th>
-                      <th className="p-3">Produit</th>
-                      <th className="p-3">Prix Achat</th>
-                      <th className="p-3">Prix Vente</th>
-                      <th className="p-3">Stock</th>
-                      <th className="p-3">Disponible</th>
-                      <th className="p-3 text-right">Actions</th>
+                      <th className="p-2.5 md:p-3">SKU</th>
+                      <th className="p-2.5 md:p-3">Produit</th>
+                      <th className="p-2.5 md:p-3">Vente</th>
+                      <th className="p-2.5 md:p-3">Stock</th>
+                      <th className="p-2.5 md:p-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {variants.map((v) => (
                       <tr key={v.id} className={selectedProductHistorySku === v.sku ? "bg-teal-50/60" : ""}>
-                        <td className="p-3 font-mono font-bold">{v.sku}</td>
-                        <td className="p-3 font-medium">{v.products?.name_fr} — {v.label_fr}</td>
-                        <td className="p-3">{Number(v.cost_price).toLocaleString()} DZD</td>
-                        <td className="p-3 font-bold text-emerald-700">{Number(v.sale_price).toLocaleString()} DZD</td>
-                        <td className="p-3 font-bold">{v.stock_physical}</td>
-                        <td className="p-3 font-bold text-emerald-600">{v.stock_physical - v.stock_reserved}</td>
-                        <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                        <td className="p-2.5 md:p-3 font-mono font-bold">{v.sku}</td>
+                        <td className="p-2.5 md:p-3 font-medium">{v.products?.name_fr} — {v.label_fr}</td>
+                        <td className="p-2.5 md:p-3 font-bold text-emerald-700 whitespace-nowrap">{Number(v.sale_price).toLocaleString()} DZD</td>
+                        <td className="p-2.5 md:p-3 font-bold">{v.stock_physical}</td>
+                        <td className="p-2.5 md:p-3 text-right space-x-1 whitespace-nowrap">
                           <button
                             onClick={() => setSelectedProductHistorySku(selectedProductHistorySku === v.sku ? "ALL" : v.sku)}
-                            className="px-2.5 py-1 bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 rounded font-bold inline-flex items-center gap-1"
-                            title="Voir le parcours complet de ce produit"
+                            className="px-2 py-1 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded font-bold inline-flex items-center gap-1"
                           >
-                            <History className="w-3.5 h-3.5" /> Parcours
+                            <History className="w-3.5 h-3.5" />
                           </button>
-                          <button onClick={() => openSingleQrPrint(v)} className="px-2.5 py-1 bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 rounded font-bold inline-flex items-center gap-1">
-                            <QrCode className="w-3.5 h-3.5" /> Étiquettes QR
+                          <button onClick={() => openSingleQrPrint(v)} className="px-2 py-1 bg-teal-50 text-teal-800 border border-teal-200 rounded font-bold inline-flex items-center gap-1">
+                            <QrCode className="w-3.5 h-3.5" /> QR
                           </button>
                           {role === "admin" && (
-                            <>
-                              <button onClick={() => setEditingVariant(v)} className="px-2.5 py-1 bg-slate-100 rounded font-medium inline-flex items-center gap-1"><Edit3 className="w-3.5 h-3.5" /> Modifier</button>
-                              <button onClick={() => handleDeleteVariant(v)} className="p-1 text-rose-600 inline-flex items-center"><Trash2 className="w-4 h-4" /></button>
-                            </>
+                            <button onClick={() => setEditingVariant(v)} className="px-2 py-1 bg-slate-100 rounded inline-flex items-center"><Edit3 className="w-3.5 h-3.5" /></button>
                           )}
                         </td>
                       </tr>
@@ -1785,17 +1923,17 @@ export default function EcoManagerProERP() {
                   <div className="flex flex-wrap items-center gap-2">
                     <History className="w-4 h-4 text-[#134E4A]" />
                     <h3 className="text-xs font-bold uppercase text-slate-800">
-                      Traçabilité Complète par Produit ({displayedStockMovements.length})
+                      Traçabilité Produits ({displayedStockMovements.length})
                     </h3>
                     <select
                       value={selectedProductHistorySku}
                       onChange={(e) => setSelectedProductHistorySku(e.target.value)}
-                      className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold"
+                      className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold max-w-[200px]"
                     >
                       <option value="ALL">Tous les produits</option>
                       {variants.map((v) => (
                         <option key={v.id} value={v.sku}>
-                          {v.sku} — {v.products?.name_fr} ({v.label_fr})
+                          {v.sku} — {v.products?.name_fr}
                         </option>
                       ))}
                     </select>
@@ -1806,63 +1944,52 @@ export default function EcoManagerProERP() {
                     disabled={displayedStockMovements.length === 0}
                     className="bg-white disabled:opacity-40 hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Exporter Traçabilité Excel
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" /> Excel
                   </button>
                 </div>
 
-                <div className="overflow-x-auto max-h-96">
+                <div className="overflow-x-auto max-h-80">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-100 text-[11px] uppercase text-slate-600 sticky top-0">
+                    <thead className="bg-slate-100 text-[10px] uppercase text-slate-600 sticky top-0">
                       <tr>
-                        <th className="p-2.5">Date & Heure</th>
-                        <th className="p-2.5">Employé / Poste</th>
-                        <th className="p-2.5">Étape / Mouvement</th>
-                        <th className="p-2.5">SKU & Produit</th>
-                        <th className="p-2.5 text-center">Qté</th>
-                        <th className="p-2.5 text-center">Stock Après</th>
-                        <th className="p-2.5">Détail / Commande</th>
+                        <th className="p-2">Date</th>
+                        <th className="p-2">Employé</th>
+                        <th className="p-2">Mouvement</th>
+                        <th className="p-2">Produit</th>
+                        <th className="p-2 text-center">Qté</th>
+                        <th className="p-2 text-center">Reste</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
                       {displayedStockMovements.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="p-6 text-center text-slate-400">
-                            Aucun mouvement enregistré pour cette sélection.
-                          </td>
+                          <td colSpan={6} className="p-6 text-center text-slate-400">Aucun mouvement enregistré.</td>
                         </tr>
                       ) : (
                         displayedStockMovements.map((m) => {
                           const isPositive = m.movement_type === "entree" || m.movement_type === "retour_stock";
                           return (
                             <tr key={m.id} className="hover:bg-slate-50">
-                              <td className="p-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                              <td className="p-2 font-mono text-[10px] text-slate-600 whitespace-nowrap">
                                 {new Date(m.created_at).toLocaleString("fr-DZ")}
                               </td>
-                              <td className="p-2.5 whitespace-nowrap">
-                                <span className="bg-slate-200 text-slate-800 font-bold px-2 py-0.5 rounded text-[11px]">
-                                  {m.actor_name || "Admin (Gérant)"}
-                                </span>
-                              </td>
-                              <td className="p-2.5 whitespace-nowrap">
+                              <td className="p-2 whitespace-nowrap font-bold">{m.actor_name || "Admin"}</td>
+                              <td className="p-2 whitespace-nowrap">
                                 {isPositive ? (
-                                  <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold text-[11px]">
-                                    <ArrowDownLeft className="w-3 h-3" /> {m.movement_type === "retour_stock" ? "Retour Stock" : "Entrée Stock"}
+                                  <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold text-[10px]">
+                                    <ArrowDownLeft className="w-3 h-3" /> Entrée
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 border border-rose-200 px-2 py-0.5 rounded font-bold text-[11px]">
-                                    <ArrowUpRight className="w-3 h-3" /> {m.movement_type === "commande_expediee" ? "Commande Expédiée" : "Sortie Scan QR"}
+                                  <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-bold text-[10px]">
+                                    <ArrowUpRight className="w-3 h-3" /> Sortie
                                   </span>
                                 )}
                               </td>
-                              <td className="p-2.5">
-                                <span className="font-mono font-bold mr-1.5">{m.sku}</span>
-                                <span className="font-medium">{m.product_name}</span>
-                              </td>
-                              <td className={`p-2.5 text-center font-extrabold ${isPositive ? "text-emerald-700" : "text-rose-700"}`}>
+                              <td className="p-2">{m.sku} — {m.product_name}</td>
+                              <td className={`p-2 text-center font-extrabold ${isPositive ? "text-emerald-700" : "text-rose-700"}`}>
                                 {m.quantity > 0 ? (isPositive ? `+${m.quantity}` : `-${m.quantity}`) : "0"}
                               </td>
-                              <td className="p-2.5 text-center font-bold text-slate-800">{m.stock_after}</td>
-                              <td className="p-2.5 text-slate-600">{m.note || "-"}</td>
+                              <td className="p-2 text-center font-bold">{m.stock_after}</td>
                             </tr>
                           );
                         })
@@ -1874,83 +2001,67 @@ export default function EcoManagerProERP() {
             </div>
           )}
 
-          {/* ONGLET PERFORMANCE ÉQUIPE & CALCUL DES PRIMES */}
           {activeTab === "team" && role === "admin" && (
-            <div className="p-6 space-y-5">
+            <div className="p-4 md:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold flex items-center gap-2">
-                    <Award className="w-5 h-5 text-purple-600" /> Performance des Employés & Calcul des Primes
+                  <h2 className="text-sm md:text-base font-bold flex items-center gap-2">
+                    <Award className="w-5 h-5 text-purple-600" /> Performance Équipe & Primes
                   </h2>
-                  <p className="text-xs text-slate-500">Suivi individuel des confirmations, préparations de colis et scans QR.</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border text-xs">
-                  <label className="flex items-center gap-1.5 font-semibold">
-                    Prime / Confirmation :
+                  <label className="flex items-center gap-1 font-semibold">
+                    Confirm :
                     <input
                       type="number"
                       min={0}
                       value={bonusPerConfirm}
                       onChange={(e) => setBonusPerConfirm(Number(e.target.value))}
-                      className="w-20 border rounded px-2 py-1 text-center font-bold"
+                      className="w-16 border rounded px-1.5 py-1 text-center font-bold"
                     />
                     DZD
                   </label>
-                  <span className="text-slate-300">|</span>
-                  <label className="flex items-center gap-1.5 font-semibold">
-                    Prime / Préparation :
+                  <label className="flex items-center gap-1 font-semibold">
+                    Prép :
                     <input
                       type="number"
                       min={0}
                       value={bonusPerPrep}
                       onChange={(e) => setBonusPerPrep(Number(e.target.value))}
-                      className="w-20 border rounded px-2 py-1 text-center font-bold"
+                      className="w-16 border rounded px-1.5 py-1 text-center font-bold"
                     />
                     DZD
                   </label>
-                  <button
-                    onClick={() => setShowStaffModal(true)}
-                    className="ml-2 bg-[#134E4A] text-white px-3 py-1.5 rounded-lg font-bold"
-                  >
-                    Gérer l&apos;équipe
+                  <button onClick={() => setShowStaffModal(true)} className="bg-[#134E4A] text-white px-3 py-1.5 rounded-lg font-bold">
+                    Gérer PIN
                   </button>
                 </div>
               </div>
 
               <div className="bg-white border rounded-xl overflow-x-auto shadow-sm">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-100 uppercase text-[11px]">
+                  <thead className="bg-slate-100 uppercase text-[10px] md:text-[11px]">
                     <tr>
                       <th className="p-3">Employé</th>
                       <th className="p-3">Poste</th>
-                      <th className="p-3 text-center">Commandes Attribuées</th>
                       <th className="p-3 text-center">Confirmées</th>
-                      <th className="p-3 text-center">Annulées</th>
-                      <th className="p-3 text-center">Taux Confirmation</th>
-                      <th className="p-3 text-center">Colis Préparés / Expédiés</th>
-                      <th className="p-3 text-center">Scans QR Stock</th>
-                      <th className="p-3 text-right">Prime Estimée (DZD)</th>
+                      <th className="p-3 text-center">Taux</th>
+                      <th className="p-3 text-center">Préparées</th>
+                      <th className="p-3 text-center">Scans QR</th>
+                      <th className="p-3 text-right">Prime (DZD)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {employeeStats.map((emp) => (
                       <tr key={emp.id} className="hover:bg-slate-50">
                         <td className="p-3 font-bold text-slate-900">{emp.full_name}</td>
-                        <td className="p-3 capitalize">
-                          <span className="bg-slate-100 border px-2 py-0.5 rounded font-semibold">{emp.role}</span>
-                        </td>
-                        <td className="p-3 text-center font-bold">{emp.assignedCount}</td>
+                        <td className="p-3 capitalize">{emp.role}</td>
                         <td className="p-3 text-center font-extrabold text-emerald-700">{emp.confirmedCount}</td>
-                        <td className="p-3 text-center font-bold text-rose-600">{emp.cancelledCount}</td>
-                        <td className="p-3 text-center">
-                          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold">
-                            {emp.confirmRate}%
-                          </span>
-                        </td>
+                        <td className="p-3 text-center font-bold">{emp.confirmRate}%</td>
                         <td className="p-3 text-center font-extrabold text-indigo-700">{emp.preparedCount}</td>
                         <td className="p-3 text-center font-bold text-teal-700">{emp.qrScansCount}</td>
-                        <td className="p-3 text-right font-black text-emerald-700 text-sm">
+                        <td className="p-3 text-right font-black text-emerald-700">
                           {emp.estimatedBonus.toLocaleString()} DZD
                         </td>
                       </tr>
@@ -1962,11 +2073,11 @@ export default function EcoManagerProERP() {
           )}
 
           {activeTab === "webhook" && role === "admin" && (
-            <div className="p-6">
-              <div className="bg-white border rounded-xl p-6 space-y-4">
+            <div className="p-4 md:p-6">
+              <div className="bg-white border rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap justify-between items-center gap-3 border-b pb-3">
                   <div>
-                    <h2 className="text-base font-bold flex items-center gap-2"><Globe className="w-5 h-5 text-teal-700" /> Connexion Site Web → EcoManager</h2>
+                    <h2 className="text-sm md:text-base font-bold flex items-center gap-2"><Globe className="w-5 h-5 text-teal-700" /> Connexion Site Web → EcoManager</h2>
                     <p className="text-xs text-slate-500">Lien Webhook pour injecter automatiquement les commandes de votre site.</p>
                   </div>
                   <button
@@ -2008,6 +2119,54 @@ export default function EcoManagerProERP() {
           )}
         </main>
       </div>
+
+      {/* BARRE DE NAVIGATION FIXE EN BAS SUR TÉLÉPHONE (md:hidden) */}
+      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex items-center justify-around py-1.5 z-30 shadow-lg">
+        <button
+          onClick={() => setActiveTab("orders")}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+            activeTab === "orders" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
+          }`}
+        >
+          <ShoppingBag className="w-4 h-4" />
+          <span>Commandes</span>
+        </button>
+
+        {(role === "admin" || role === "preparateur") && (
+          <>
+            <button
+              onClick={() => setActiveTab("couriers")}
+              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+                activeTab === "couriers" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
+              }`}
+            >
+              <Truck className="w-4 h-4" />
+              <span>Livreurs</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("stock")}
+              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+                activeTab === "stock" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              <span>Stock & QR</span>
+            </button>
+          </>
+        )}
+
+        {role === "admin" && (
+          <button
+            onClick={() => setActiveTab("team")}
+            className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-bold ${
+              activeTab === "team" ? "text-[#134E4A] bg-teal-50" : "text-slate-500"
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            <span>Équipe</span>
+          </button>
+        )}
+      </nav>
 
       <ErpModals
         wilayas={wilayas}
