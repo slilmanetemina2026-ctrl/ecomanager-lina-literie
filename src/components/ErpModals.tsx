@@ -1,9 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Plus, Trash2 } from "lucide-react";
+
+type ThermalSize = "50x30" | "58x40" | "100x150";
 
 export function ErpModals({
   wilayas,
@@ -42,6 +44,8 @@ export function ErpModals({
   printDoc,
   setPrintDoc,
 }: any) {
+  const [thermalSize, setThermalSize] = useState<ThermalSize>("50x30");
+
   const newDraftItems =
     newForm.items && newForm.items.length > 0
       ? newForm.items
@@ -66,6 +70,38 @@ export function ErpModals({
     return sum + price * (Number(item.quantity) || 1);
   }, 0);
   const editTotalCod = editSubtotal + Number(editingOrder?.shipping_fee || 0);
+
+  const thermalConfig: Record<
+    ThermalSize,
+    { label: string; boxCls: string; qrSize: number; titleCls: string; subCls: string; gridCls: string }
+  > = {
+    "50x30": {
+      label: "50 × 30 mm (Petit rouleau)",
+      boxCls: "w-[189px] min-h-[113px] p-1.5",
+      qrSize: 54,
+      titleCls: "text-[9px] font-black leading-tight",
+      subCls: "text-[8px] leading-tight",
+      gridCls: "grid-cols-2 sm:grid-cols-3 gap-2 justify-items-center",
+    },
+    "58x40": {
+      label: "58 × 40 mm (Moyen rouleau)",
+      boxCls: "w-[219px] min-h-[151px] p-2",
+      qrSize: 76,
+      titleCls: "text-[11px] font-black leading-tight",
+      subCls: "text-[9px] leading-tight",
+      gridCls: "grid-cols-2 sm:grid-cols-3 gap-3 justify-items-center",
+    },
+    "100x150": {
+      label: "100 × 150 mm (Grand format Matelas / Colis)",
+      boxCls: "w-[340px] min-h-[460px] p-4",
+      qrSize: 185,
+      titleCls: "text-base font-black leading-snug",
+      subCls: "text-xs font-bold leading-snug",
+      gridCls: "grid-cols-1 sm:grid-cols-2 gap-4 justify-items-center",
+    },
+  };
+
+  const activeThermal = thermalConfig[thermalSize];
 
   return (
     <>
@@ -481,21 +517,39 @@ export function ErpModals({
 
       {printDoc && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 overflow-auto">
-          <div className="bg-white rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="no-print flex justify-between items-center border-b pb-3">
+          <div className="bg-white rounded-xl max-w-4xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="no-print flex flex-wrap justify-between items-center gap-2 border-b pb-3">
               <h3 className="font-bold">
                 {printDoc.type === "product_qr"
-                  ? `Étiquettes QR Produits (${printDoc.items?.length || 0} étiquette(s) à coller)`
+                  ? `Étiquettes Thermiques QR (${printDoc.items?.length || 0})`
                   : "Aperçu avant impression"}
               </h3>
-              <div className="flex gap-2">
+
+              <div className="flex flex-wrap items-center gap-2">
+                {printDoc.type === "product_qr" && (
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border text-xs">
+                    {(["50x30", "58x40", "100x150"] as ThermalSize[]).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setThermalSize(sz)}
+                        className={`px-2.5 py-1 rounded font-bold ${
+                          thermalSize === sz ? "bg-[#134E4A] text-white" : "text-slate-700 hover:bg-white"
+                        }`}
+                      >
+                        {thermalConfig[sz].label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-1.5 rounded-lg text-xs font-bold">Imprimer</button>
                 <button onClick={() => setPrintDoc(null)} className="border px-3 py-1.5 rounded-lg text-xs">Fermer</button>
               </div>
             </div>
 
             {printDoc.type === "product_qr" && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className={`grid ${activeThermal.gridCls}`}>
                 {(printDoc.items || []).map((lbl: any, idx: number) => {
                   const qrPayload = JSON.stringify({
                     sku: lbl.sku,
@@ -503,15 +557,18 @@ export function ErpModals({
                     date: lbl.dateInjection,
                   });
                   return (
-                    <div key={idx} className="border-2 border-black rounded-lg p-3 flex flex-col items-center text-center text-black bg-white break-inside-avoid">
-                      <span className="text-[10px] font-black uppercase tracking-wider mb-1">LINA LITERIE</span>
-                      <QRCodeSVG value={qrPayload} size={105} level="M" />
-                      {/* Nom du produit et date clairement mentionnés sous le QR pour éviter toute erreur de collage */}
-                      <div className="mt-2 pt-1.5 border-t border-black w-full">
-                        <p className="text-xs font-black uppercase leading-tight">{lbl.productName}</p>
-                        {lbl.variantLabel && <p className="text-[11px] font-bold">{lbl.variantLabel}</p>}
-                        <p className="text-[10px] font-mono font-bold mt-0.5">SKU: {lbl.sku}</p>
-                        <p className="text-[10px] font-semibold mt-0.5">Entrée stock : {lbl.dateInjection}</p>
+                    <div
+                      key={idx}
+                      className={`border-2 border-black rounded flex flex-col items-center justify-between text-center text-black bg-white break-inside-avoid ${activeThermal.boxCls}`}
+                    >
+                      <span className="text-[8px] font-black uppercase tracking-wider">LINA LITERIE</span>
+                      <QRCodeSVG value={qrPayload} size={activeThermal.qrSize} level="M" />
+                      {/* Nom du produit et date mentionnés clairement sous le QR pour éviter toute erreur de collage */}
+                      <div className="mt-1 pt-1 border-t border-black w-full">
+                        <p className={`${activeThermal.titleCls} uppercase`}>{lbl.productName}</p>
+                        {lbl.variantLabel && <p className={activeThermal.subCls}>{lbl.variantLabel}</p>}
+                        <p className={`${activeThermal.subCls} font-mono`}>SKU: {lbl.sku}</p>
+                        <p className={activeThermal.subCls}>Date : {lbl.dateInjection}</p>
                       </div>
                     </div>
                   );
