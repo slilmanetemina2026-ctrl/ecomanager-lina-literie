@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { BrandLogo } from "@/components/BrandLogo";
-import { Plus, Trash2, Lock, KeyRound } from "lucide-react";
+import { Plus, Trash2, Users, UserPlus } from "lucide-react";
 
 type ThermalSize = "50x30" | "58x40" | "100x150";
 
@@ -43,17 +43,14 @@ export function ErpModals({
   handleUpdateVariant,
   printDoc,
   setPrintDoc,
-  pinPrompt,
-  setPinPrompt,
-  onVerifyPin,
-  showPinSettings,
-  setShowPinSettings,
-  rolePins,
-  setRolePins,
+  showStaffModal,
+  setShowStaffModal,
+  staffList,
+  onCreateStaff,
+  onDeleteStaff,
 }: any) {
   const [thermalSize, setThermalSize] = useState<ThermalSize>("50x30");
-  const [pinEntry, setPinEntry] = useState("");
-  const [pinError, setPinError] = useState(false);
+  const [newStaff, setNewStaff] = useState({ full_name: "", role: "confirmateur", pin_code: "" });
 
   const newDraftItems =
     newForm.items && newForm.items.length > 0
@@ -112,7 +109,6 @@ export function ErpModals({
 
   const activeThermal = thermalConfig[thermalSize];
 
-  // Recherche instantanée par SKU dans une ligne de commande
   const matchVariantBySku = (rawSku: string) => {
     const clean = rawSku.trim().toUpperCase();
     if (!clean) return null;
@@ -124,108 +120,95 @@ export function ErpModals({
 
   return (
     <>
-      {/* Modale de vérification Code PIN employé */}
-      {pinPrompt && (
-        <div className="no-print fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const ok = onVerifyPin(pinEntry);
-              if (ok) {
-                setPinEntry("");
-                setPinError(false);
-              } else {
-                setPinError(true);
-              }
-            }}
-            className="bg-white rounded-xl max-w-xs w-full p-6 space-y-4 text-center shadow-2xl"
-          >
-            <div className="w-12 h-12 rounded-full bg-teal-50 border border-teal-200 text-[#134E4A] flex items-center justify-center mx-auto">
-              <Lock className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="font-bold text-base text-slate-900">Code PIN Requis</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Saisissez le code PIN personnel pour accéder au poste <strong>{pinPrompt.targetRoleLabel}</strong>.
-              </p>
-            </div>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              autoFocus
-              required
-              placeholder="••••"
-              value={pinEntry}
-              onChange={(e) => {
-                setPinEntry(e.target.value);
-                setPinError(false);
-              }}
-              className="w-full border-2 border-teal-600 rounded-lg p-2.5 text-center text-xl font-mono tracking-[0.5em] focus:outline-none"
-            />
-            {pinError && <p className="text-xs font-bold text-rose-600">Code PIN incorrect. Réessayez.</p>}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPinPrompt(null);
-                  setPinEntry("");
-                  setPinError(false);
-                }}
-                className="flex-1 py-2 text-xs border rounded-lg font-semibold"
-              >
-                Annuler
-              </button>
-              <button type="submit" className="flex-1 py-2 text-xs bg-[#134E4A] text-white font-bold rounded-lg">
-                Valider
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modale Admin : Configuration des Codes PIN par poste */}
-      {showPinSettings && (
-        <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+      {/* Modale Admin : Gestion des Employés & Codes PIN individuels */}
+      {showStaffModal && (
+        <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="bg-white rounded-xl max-w-xl w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-base flex items-center gap-2 text-[#134E4A]">
-                <KeyRound className="w-4 h-4" /> Codes PIN par Employé / Poste
+                <Users className="w-5 h-5" /> Équipe & Codes PIN Individuels
               </h3>
-              <button type="button" onClick={() => setShowPinSettings(false)} className="text-slate-400 font-bold">✕</button>
+              <button type="button" onClick={() => setShowStaffModal(false)} className="text-slate-400 font-bold">✕</button>
             </div>
-            <p className="text-xs text-slate-500">
-              Définissez le code PIN demandé lors du changement de poste pour sécuriser la traçabilité.
+
+            <p className="text-xs text-slate-600">
+              Créez un code PIN unique pour chaque employé (ex. Confirmateur Sarah, Confirmateur Karim, Préparateur Yacine) afin d&apos;identifier exactement qui agit sur chaque commande.
             </p>
-            <div className="space-y-2.5 text-xs">
-              {[
-                { key: "admin", label: "Admin (Gérant)" },
-                { key: "confirmateur", label: "Confirmateur" },
-                { key: "preparateur", label: "Préparateur" },
-                { key: "livreur", label: "Livreur" },
-              ].map((item) => (
-                <div key={item.key} className="flex items-center justify-between bg-slate-50 p-2.5 rounded-lg border">
-                  <span className="font-bold text-slate-800">{item.label}</span>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={rolePins[item.key] || ""}
-                    onChange={(e) => {
-                      const updated = { ...rolePins, [item.key]: e.target.value };
-                      setRolePins(updated);
-                      if (typeof window !== "undefined") {
-                        localStorage.setItem("ecomanager_role_pins", JSON.stringify(updated));
-                      }
-                    }}
-                    className="w-28 border rounded px-2.5 py-1 text-center font-mono font-bold bg-white"
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end pt-2">
-              <button onClick={() => setShowPinSettings(false)} className="px-4 py-2 text-xs bg-[#134E4A] text-white font-bold rounded-lg">
-                Enregistrer les PIN
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newStaff.full_name.trim() || !newStaff.pin_code.trim()) return;
+                await onCreateStaff(newStaff);
+                setNewStaff({ full_name: "", role: "confirmateur", pin_code: "" });
+              }}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50 p-3 rounded-lg border"
+            >
+              <input
+                required
+                placeholder="Prénom & Nom (ex. Sarah)"
+                value={newStaff.full_name}
+                onChange={(e) => setNewStaff({ ...newStaff, full_name: e.target.value })}
+                className="sm:col-span-5 border rounded px-2.5 py-1.5 text-xs bg-white"
+              />
+              <select
+                value={newStaff.role}
+                onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value })}
+                className="sm:col-span-4 border rounded px-2 py-1.5 text-xs bg-white font-semibold"
+              >
+                <option value="confirmateur">Confirmateur</option>
+                <option value="preparateur">Préparateur</option>
+                <option value="livreur">Livreur</option>
+                <option value="admin">Admin (Gérant)</option>
+              </select>
+              <input
+                required
+                maxLength={6}
+                placeholder="PIN (4 chiffres)"
+                value={newStaff.pin_code}
+                onChange={(e) => setNewStaff({ ...newStaff, pin_code: e.target.value.replace(/\D/g, "") })}
+                className="sm:col-span-3 border rounded px-2 py-1.5 text-xs text-center font-mono font-bold bg-white"
+              />
+              <button
+                type="submit"
+                className="sm:col-span-12 bg-[#134E4A] hover:bg-teal-800 text-white py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> Ajouter cet employé
               </button>
+            </form>
+
+            <div className="border rounded-lg overflow-hidden max-h-64 overflow-y-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100 uppercase text-[10px]">
+                  <tr>
+                    <th className="p-2.5">Employé</th>
+                    <th className="p-2.5">Poste / Rôle</th>
+                    <th className="p-2.5 text-center">Code PIN</th>
+                    <th className="p-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(staffList || []).map((st: any) => (
+                    <tr key={st.id} className="hover:bg-slate-50">
+                      <td className="p-2.5 font-bold text-slate-900">{st.full_name}</td>
+                      <td className="p-2.5 capitalize">{st.role}</td>
+                      <td className="p-2.5 text-center font-mono font-bold text-teal-800 bg-teal-50/50">{st.pin_code}</td>
+                      <td className="p-2.5 text-right">
+                        {st.pin_code !== "0000" && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteStaff(st)}
+                            className="text-rose-600 hover:bg-rose-50 p-1 rounded"
+                            title="Supprimer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -306,7 +289,6 @@ export function ErpModals({
 
                   return (
                     <div key={index} className={`grid grid-cols-12 gap-2 items-center p-2 rounded-lg border ${isGift ? "bg-amber-50/80 border-amber-300" : "bg-white border-slate-200"}`}>
-                      {/* Champ SKU rapide : taper le SKU sélectionne automatiquement le produit */}
                       <div className="col-span-4 sm:col-span-2">
                         <input
                           type="text"

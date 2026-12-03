@@ -15,7 +15,6 @@ import {
   Plus,
   Printer,
   Search,
-  UserCheck,
   Languages,
   RefreshCw,
   Edit3,
@@ -39,8 +38,11 @@ import {
   ArrowUpRight,
   Camera,
   Clock,
-  User,
-  KeyRound,
+  Users,
+  Lock,
+  LogOut,
+  DatabaseBackup,
+  Radio,
 } from "lucide-react";
 
 type Role = "admin" | "confirmateur" | "preparateur" | "livreur";
@@ -58,24 +60,55 @@ function formatWA(phone: string) {
   return d.startsWith("0") && d.length === 10 ? `213${d.slice(1)}` : d;
 }
 
-const DEFAULT_PINS: Record<Role, string> = {
-  admin: "0000",
-  confirmateur: "1111",
-  preparateur: "2222",
-  livreur: "3333",
-};
+// Générateur de bip sonore sans fichier externe (Web Audio API)
+function playScanBeep(type: "success" | "error") {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === "success") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(1040, ctx.currentTime);
+      osc.frequency.setValueAtTime(1320, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.22);
+    } else {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      gain.gain.setValueAtTime(0.22, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.35);
+    }
+  } catch {
+    // Ignorer si audio bloqué
+  }
+}
 
 export default function EcoManagerProERP() {
-  const { lang, setLang, t } = useI18n();
-  const [role, setRole] = useState<Role>("admin");
-  const [operatorName, setOperatorName] = useState<string>("");
-  const [rolePins, setRolePins] = useState<Record<Role, string>>(DEFAULT_PINS);
-  const [pinPrompt, setPinPrompt] = useState<{ targetRole: Role; targetRoleLabel: string } | null>(null);
-  const [showPinSettings, setShowPinSettings] = useState(false);
+  const { lang, setLang } = useI18n();
+
+  // Authentification par Code PIN individuel au démarrage
+  const [staffList, setStaffList] = useState<any[]>([]);
+  const [currentUser, setCurrentUser] = useState<{ id?: string; full_name: string; role: Role; pin_code: string } | null>(null);
+  const [loginPin, setLoginPin] = useState("");
+  const [loginError, setLoginError] = useState(false);
+  const [showStaffModal, setShowStaffModal] = useState(false);
+
+  const role: Role = currentUser?.role || "admin";
 
   const [activeTab, setActiveTab] = useState<"orders" | "couriers" | "stock" | "webhook">("orders");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [loading, setLoading] = useState(true);
+  const [realtimeLive, setRealtimeLive] = useState(false);
 
   const [globalSearch, setGlobalSearch] = useState("");
   const [colRef, setColRef] = useState("");
@@ -150,50 +183,16 @@ export default function EcoManagerProERP() {
     items: [] as OrderDraftItem[],
   });
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("ecomanager_role_pins");
-        if (saved) setRolePins({ ...DEFAULT_PINS, ...JSON.parse(saved) });
-      } catch {
-        // Ignorer
-      }
-    }
-  }, []);
-
   const currentActorLabel = useMemo(() => {
-    const roleLabel =
-      role === "admin"
-        ? "Admin (Gérant)"
-        : role === "confirmateur"
-        ? "Confirmateur"
-        : role === "preparateur"
-        ? "Préparateur"
-        : "Livreur";
-    return operatorName.trim() ? `${operatorName.trim()} (${roleLabel})` : roleLabel;
-  }, [role, operatorName]);
-
-  const requestRoleChange = (nextRole: Role) => {
-    const labels: Record<Role, string> = {
-      admin: "Admin (Gérant)",
+    if (!currentUser) return "Admin (Gérant)";
+    const roleNames: Record<Role, string> = {
+      admin: "Admin",
       confirmateur: "Confirmateur",
       preparateur: "Préparateur",
       livreur: "Livreur",
     };
-    setPinPrompt({ targetRole: nextRole, targetRoleLabel: labels[nextRole] });
-  };
-
-  const handleVerifyPin = (enteredPin: string) => {
-    if (!pinPrompt) return false;
-    const expected = rolePins[pinPrompt.targetRole] || DEFAULT_PINS[pinPrompt.targetRole];
-    if (enteredPin.trim() === expected) {
-      setRole(pinPrompt.targetRole);
-      setActiveTab("orders");
-      setPinPrompt(null);
-      return true;
-    }
-    return false;
-  };
+    return `${currentUser.full_name} (${roleNames[currentUser.role] || currentUser.role})`;
+  }, [currentUser]);
 
   const logStockMovement = async (params: {
     variant_id: string;
@@ -224,11 +223,11 @@ export default function EcoManagerProERP() {
     });
   };
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       await ensureInitialData();
-      const [wRes, vRes, cRes, oRes, sRes, mRes, aRes] = await Promise.all([
+      const [wRes, vRes, cRes, oRes, sRes, mRes, aRes, stRes] = await Promise.all([
         supabase.from("wilayas").select("*").order("code"),
         supabase.from("product_variants").select("*, products(id, name_fr, name_ar, category)").order("created_at", { ascending: false }),
         supabase.from("couriers").select("*").order("created_at"),
@@ -239,6 +238,7 @@ export default function EcoManagerProERP() {
         supabase.from("courier_settlements").select("*"),
         supabase.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(250),
         supabase.from("order_audit_logs").select("*").order("created_at", { ascending: false }).limit(300),
+        supabase.from("staff_members").select("*").eq("is_active", true).order("created_at"),
       ]);
 
       if (wRes.data) setWilayas(wRes.data);
@@ -260,14 +260,99 @@ export default function EcoManagerProERP() {
       if (sRes.data) setSettlements(sRes.data);
       if (mRes.data) setStockMovements(mRes.data);
       if (aRes.data) setOrderLogs(aRes.data);
+      if (stRes.data) setStaffList(stRes.data);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [newForm.items.length, selectedCourierId]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Synchronisation en temps réel entre tous les utilisateurs connectés (Confirmateurs, Préparateurs, Admin)
+  useEffect(() => {
+    const channel = supabase
+      .channel("ecomanager-realtime-sync")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "product_variants" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "stock_movements" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "order_audit_logs" }, () => loadAll(true))
+      .subscribe((status) => {
+        setRealtimeLive(status === "SUBSCRIBED");
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadAll]);
+
+  const handlePinLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = loginPin.trim();
+    const matched = staffList.find((s) => String(s.pin_code) === clean);
+
+    if (matched) {
+      playScanBeep("success");
+      setCurrentUser(matched);
+      setLoginPin("");
+      setLoginError(false);
+      setActiveTab("orders");
+      return;
+    }
+
+    // Secours si la table staff_members n'a pas encore été exécutée dans Supabase
+    const fallbackMap: Record<string, { full_name: string; role: Role; pin_code: string }> = {
+      "0000": { full_name: "Admin (Gérant)", role: "admin", pin_code: "0000" },
+      "1111": { full_name: "Confirmateur 1", role: "confirmateur", pin_code: "1111" },
+      "2222": { full_name: "Préparateur 1", role: "preparateur", pin_code: "2222" },
+      "3333": { full_name: "Livreur 1", role: "livreur", pin_code: "3333" },
+    };
+
+    if (fallbackMap[clean]) {
+      playScanBeep("success");
+      setCurrentUser(fallbackMap[clean]);
+      setLoginPin("");
+      setLoginError(false);
+      setActiveTab("orders");
+    } else {
+      playScanBeep("error");
+      setLoginError(true);
+    }
+  };
+
+  const handleCreateStaff = async (newStaff: { full_name: string; role: string; pin_code: string }) => {
+    const { error } = await supabase.from("staff_members").insert(newStaff);
+    if (error) return alert("Erreur (code PIN déjà utilisé ?) : " + error.message);
+    await loadAll(true);
+  };
+
+  const handleDeleteStaff = async (st: any) => {
+    if (!confirm(`Supprimer le compte de "${st.full_name}" ?`)) return;
+    await supabase.from("staff_members").delete().eq("id", st.id);
+    await loadAll(true);
+  };
+
+  // Sauvegarde complète (Backup JSON de toute la base : commandes, produits, historique, équipe)
+  const exportFullBackupJSON = () => {
+    const backup = {
+      exported_at: new Date().toISOString(),
+      exported_by: currentActorLabel,
+      wilayas,
+      products_variants: variants,
+      couriers,
+      orders,
+      stock_movements: stockMovements,
+      order_audit_logs: orderLogs,
+      staff_members: staffList,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `sauvegarde-complete-ecomanager-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    playScanBeep("success");
+  };
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -281,7 +366,6 @@ export default function EcoManagerProERP() {
     return () => stopCamera();
   }, [stopCamera]);
 
-  // Compatible iPhone Safari & Android Chrome grâce à jsQR
   const startPhoneCameraScan = async () => {
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -331,6 +415,7 @@ export default function EcoManagerProERP() {
         }, 300);
       }, 250);
     } catch {
+      playScanBeep("error");
       alert("Accès caméra refusé ou indisponible sur cet appareil.");
     }
   };
@@ -351,6 +436,7 @@ export default function EcoManagerProERP() {
 
     const target = variants.find((v) => String(v.sku || "").toUpperCase() === extractedSku);
     if (!target) {
+      playScanBeep("error");
       setScanFeedback({ ok: false, msg: `Code inconnu : "${extractedSku}". Aucun produit trouvé.` });
       setScanInput("");
       return;
@@ -358,6 +444,7 @@ export default function EcoManagerProERP() {
 
     const currentStock = Number(target.stock_physical || 0);
     if (currentStock <= 0) {
+      playScanBeep("error");
       setScanFeedback({ ok: false, msg: `Stock déjà à 0 pour ${target.products?.name_fr} (${target.sku}) !` });
       setScanInput("");
       return;
@@ -371,9 +458,12 @@ export default function EcoManagerProERP() {
 
     setScanInput("");
     if (error) {
+      playScanBeep("error");
       setScanFeedback({ ok: false, msg: `Erreur base de données : ${error.message}` });
       return;
     }
+
+    playScanBeep("success");
 
     await logStockMovement({
       variant_id: target.id,
@@ -387,9 +477,9 @@ export default function EcoManagerProERP() {
 
     setScanFeedback({
       ok: true,
-      msg: `Sortie enregistrée (-1) par ${currentActorLabel} : ${target.products?.name_fr} (${target.label_fr}) • Nouveau stock : ${nextStock}`,
+      msg: `BIP OK (-1) par ${currentActorLabel} : ${target.products?.name_fr} (${target.label_fr}) • Nouveau stock : ${nextStock}`,
     });
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleScanStockOut = async (e: React.FormEvent) => {
@@ -403,7 +493,7 @@ export default function EcoManagerProERP() {
     if (error) return alert("Erreur : " + error.message);
     setShowCourierModal(false);
     setCourierForm({ kind: "interne", name: "", phone: "", vehicle_info: "", bonus_per_delivery: 300, cod_commission_pct: 0 });
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleUpdateCourier = async (e: React.FormEvent) => {
@@ -415,14 +505,14 @@ export default function EcoManagerProERP() {
       .eq("id", editingCourier.id);
     if (error) return alert("Erreur : " + error.message);
     setEditingCourier(null);
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleDeleteCourier = async (courier: any) => {
     if (!confirm(`Supprimer "${courier.name}" ?`)) return;
     const { error } = await supabase.from("couriers").delete().eq("id", courier.id);
     if (error) return alert("Impossible de supprimer ce livreur (commandes liées).");
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
@@ -466,7 +556,7 @@ export default function EcoManagerProERP() {
 
     setShowProductModal(false);
     setProductForm({ name_fr: "", name_ar: "", category: "Literie", sku: "", label_fr: "Standard", label_ar: "قياسي", cost_price: 0, sale_price: 0, stock_physical: 10, min_stock_alert: 3 });
-    await loadAll();
+    await loadAll(true);
 
     if (qtyInit > 0) {
       const todayStr = new Date().toLocaleDateString("fr-DZ");
@@ -501,14 +591,14 @@ export default function EcoManagerProERP() {
     });
 
     setEditingVariant(null);
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleDeleteVariant = async (variant: any) => {
     if (!confirm(`Supprimer "${variant.products?.name_fr}" ?`)) return;
     const { error } = await supabase.from("product_variants").delete().eq("id", variant.id);
     if (error) return alert("Produit déjà utilisé dans des commandes.");
-    await loadAll();
+    await loadAll(true);
   };
 
   const createOrder = async (e: React.FormEvent) => {
@@ -555,7 +645,7 @@ export default function EcoManagerProERP() {
         subtotal_amount: subtotal,
         shipping_fee: Number(newForm.shipping_fee),
         status: "nouvelle",
-        sub_status: "En attente d'appel",
+        sub_status: `Créée par ${currentUser?.full_name || "Admin"}`,
       })
       .select()
       .single();
@@ -581,7 +671,7 @@ export default function EcoManagerProERP() {
       quantity: 1,
       items: variants[0] ? [{ variant_id: variants[0].id, sku_query: variants[0].sku, quantity: 1, item_type: "achat" }] : [],
     });
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleUpdateOrder = async (e: React.FormEvent) => {
@@ -638,7 +728,7 @@ export default function EcoManagerProERP() {
     });
 
     setEditingOrder(null);
-    await loadAll();
+    await loadAll(true);
   };
 
   const handleDeleteOrder = async (order: any) => {
@@ -647,14 +737,15 @@ export default function EcoManagerProERP() {
     await supabase.from("order_status_history").delete().eq("order_id", order.id);
     await supabase.from("orders").delete().eq("id", order.id);
     setSelectedIds((prev) => prev.filter((id) => id !== order.id));
-    await loadAll();
+    await loadAll(true);
   };
 
   const transitionMany = async (targets: any[], nextStatus: Status, subStatus: string, courierId?: string, reason?: string) => {
     const courierObj = courierId ? couriers.find((c) => c.id === courierId) : null;
+    const stampedSubStatus = `${subStatus} • ${currentUser?.full_name || "Admin"}`;
 
     for (const order of targets) {
-      const payload: any = { status: nextStatus, sub_status: subStatus };
+      const payload: any = { status: nextStatus, sub_status: stampedSubStatus };
       if (courierId) payload.courier_id = courierId;
       if (reason) payload.cancel_or_return_reason = reason;
       const { error } = await supabase.from("orders").update(payload).eq("id", order.id);
@@ -666,10 +757,10 @@ export default function EcoManagerProERP() {
       await logOrderAudit({
         order_id: order.id,
         order_reference: order.reference,
-        action_label: `Changement d'étape : ${order.status} → ${nextStatus}`,
+        action_label: `Étape : ${order.status} → ${nextStatus}`,
         from_status: order.status,
         to_status: nextStatus,
-        details: courierObj ? `Livreur attribué : ${courierObj.name} (${subStatus})` : subStatus,
+        details: courierObj ? `Livreur : ${courierObj.name} (${subStatus})` : subStatus,
       });
 
       if ((nextStatus === "dispatch" || nextStatus === "en_livraison") && !order.is_stock_deducted) {
@@ -705,7 +796,7 @@ export default function EcoManagerProERP() {
       }
     }
     setSelectedIds([]);
-    await loadAll();
+    await loadAll(true);
   };
 
   const counts = useMemo(() => {
@@ -744,7 +835,7 @@ export default function EcoManagerProERP() {
 
   const exportCSV = () => {
     const rows = [
-      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Articles & Cadeaux", "Total COD (DZD)", "Statut", "Livreur"],
+      ["Reference", "Client", "Telephone", "Wilaya", "Commune", "Articles & Cadeaux", "Total COD (DZD)", "Statut", "Derniere Action", "Livreur"],
       ...filteredOrders.map((o) => {
         const itemsSummary = (o.order_items || [])
           .map((it: any) => {
@@ -753,7 +844,7 @@ export default function EcoManagerProERP() {
             return `${it.quantity}x ${pName}${isGift ? " [CADEAU]" : ""}`;
           })
           .join(" + ");
-        return [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, itemsSummary, o.total_cod, o.status, o.couriers?.name || "-"];
+        return [o.reference, o.customer_name, o.customer_phone, o.wilayas?.name_fr || o.wilaya_code, o.commune, itemsSummary, o.total_cod, o.status, o.sub_status, o.couriers?.name || "-"];
       }),
     ];
     const csv = rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
@@ -850,9 +941,10 @@ export default function EcoManagerProERP() {
     }
 
     e.target.value = "";
-    await loadAll();
+    await loadAll(true);
 
     if (qrLabelsToPrint.length > 0) {
+      playScanBeep("success");
       setPrintDoc({ type: "product_qr", items: qrLabelsToPrint });
     } else {
       alert(`Importation terminée : ${updatedCount} produit(s) mis à jour.`);
@@ -910,6 +1002,60 @@ export default function EcoManagerProERP() {
 
   const selectedOrdersObjects = orders.filter((o) => selectedIds.includes(o.id));
 
+  // ÉCRAN DE DÉMARRAGE SÉCURISÉ PAR CODE PIN INDIVIDUEL
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-[#0F3D3A] flex items-center justify-center p-4">
+        <form onSubmit={handlePinLogin} className="bg-white rounded-2xl max-w-sm w-full p-8 shadow-2xl space-y-5 text-center">
+          <div className="flex justify-center">
+            <BrandLogo variant="dark" className="h-12 w-auto" />
+          </div>
+          <div>
+            <h1 className="text-lg font-extrabold text-slate-900">EcoManager • Lina Literie</h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Saisissez votre <strong>Code PIN personnel</strong> pour démarrer votre session et tracer vos opérations.
+            </p>
+          </div>
+
+          <div className="relative">
+            <Lock className="w-4 h-4 text-teal-700 absolute top-3.5 left-3.5" />
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus
+              required
+              placeholder="••••"
+              value={loginPin}
+              onChange={(e) => {
+                setLoginPin(e.target.value);
+                setLoginError(false);
+              }}
+              className="w-full border-2 border-teal-700 rounded-xl py-2.5 px-4 text-center text-2xl font-mono tracking-[0.5em] focus:outline-none"
+            />
+          </div>
+
+          {loginError && (
+            <p className="text-xs font-bold text-rose-600 bg-rose-50 py-2 px-3 rounded-lg border border-rose-200">
+              Code PIN inconnu. Vérifiez auprès de l&apos;administrateur.
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="w-full bg-[#134E4A] hover:bg-teal-800 text-white py-3 rounded-xl text-sm font-bold shadow-md transition"
+          >
+            Accéder à EcoManager
+          </button>
+
+          <p className="text-[11px] text-slate-400">
+            Codes initiaux : Admin <code>0000</code> • Confirmateur 1 <code>1111</code> • Préparateur 1 <code>2222</code>
+          </p>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-slate-800">
       <header className="no-print bg-[#134E4A] text-white h-14 px-4 flex items-center justify-between shadow-md z-20">
@@ -917,7 +1063,16 @@ export default function EcoManagerProERP() {
           <BrandLogo variant="light" className="h-9 w-auto" />
           <div className="hidden sm:flex items-center gap-2 border-l border-teal-700 pl-3">
             <span className="font-extrabold tracking-wide text-sm uppercase">EcoManager</span>
-            <span className="text-[10px] font-semibold bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 px-2 py-0.5 rounded-full">● Live</span>
+            <span
+              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
+                realtimeLive
+                  ? "bg-emerald-400/20 text-emerald-200 border-emerald-400/30"
+                  : "bg-amber-400/20 text-amber-200 border-amber-400/30"
+              }`}
+              title="Synchronisation automatique en temps réel entre tous les postes"
+            >
+              <Radio className="w-3 h-3" /> {realtimeLive ? "Synchro Live" : "Connexion..."}
+            </span>
           </div>
         </div>
 
@@ -932,39 +1087,40 @@ export default function EcoManagerProERP() {
         )}
 
         <div className="flex items-center gap-2">
-          <button onClick={loadAll} className="p-1.5 bg-teal-800/80 hover:bg-teal-700 rounded-md border border-teal-600/50">
+          <button onClick={() => loadAll()} className="p-1.5 bg-teal-800/80 hover:bg-teal-700 rounded-md border border-teal-600/50" title="Actualiser">
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-emerald-300" : ""}`} />
           </button>
 
-          <div className="hidden md:flex items-center gap-1 bg-teal-900/90 px-2 py-1 rounded-md border border-teal-700 text-xs">
-            <User className="w-3.5 h-3.5 text-emerald-300" />
-            <input
-              value={operatorName}
-              onChange={(e) => setOperatorName(e.target.value)}
-              placeholder="Votre nom..."
-              className="w-24 bg-transparent text-white placeholder-teal-300/70 focus:outline-none text-xs"
-              title="Nom affiché dans l'historique des modifications"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-teal-900/90 px-2.5 py-1 rounded-md border border-teal-700 text-xs">
-            <UserCheck className="w-3.5 h-3.5 text-emerald-300" />
-            <select value={role} onChange={(e) => requestRoleChange(e.target.value as Role)} className="bg-transparent font-semibold text-white focus:outline-none">
-              <option value="admin" className="text-slate-900">{t.roles.admin}</option>
-              <option value="confirmateur" className="text-slate-900">{t.roles.confirmateur}</option>
-              <option value="preparateur" className="text-slate-900">{t.roles.preparateur}</option>
-              <option value="livreur" className="text-slate-900">{t.roles.livreur}</option>
-            </select>
-            {role === "admin" && (
+          {role === "admin" && (
+            <>
               <button
-                type="button"
-                onClick={() => setShowPinSettings(true)}
-                className="ml-1 text-emerald-300 hover:text-white"
-                title="Configurer les codes PIN par employé"
+                onClick={exportFullBackupJSON}
+                className="hidden md:flex items-center gap-1 bg-teal-800/90 hover:bg-teal-700 text-emerald-200 border border-teal-600 px-2.5 py-1 rounded-md text-xs font-semibold"
+                title="Télécharger une sauvegarde complète de toutes les données"
               >
-                <KeyRound className="w-3.5 h-3.5" />
+                <DatabaseBackup className="w-3.5 h-3.5" /> Sauvegarde
               </button>
-            )}
+
+              <button
+                onClick={() => setShowStaffModal(true)}
+                className="flex items-center gap-1 bg-teal-800/90 hover:bg-teal-700 text-white border border-teal-600 px-2.5 py-1 rounded-md text-xs font-semibold"
+                title="Gérer les confirmateurs, préparateurs et leurs codes PIN"
+              >
+                <Users className="w-3.5 h-3.5 text-emerald-300" /> <span className="hidden sm:inline">Équipe & PIN</span>
+              </button>
+            </>
+          )}
+
+          {/* Badge de l'employé connecté */}
+          <div className="flex items-center gap-1.5 bg-teal-950/90 px-2.5 py-1 rounded-md border border-teal-700 text-xs">
+            <span className="font-bold text-emerald-300 truncate max-w-[140px]">{currentActorLabel}</span>
+            <button
+              onClick={() => setCurrentUser(null)}
+              className="ml-1 text-rose-300 hover:text-white"
+              title="Verrouiller / Changer d'employé"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <button onClick={() => setLang(lang === "fr" ? "ar" : "fr")} className="flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-2.5 py-1 rounded-md text-xs">
@@ -1049,7 +1205,7 @@ export default function EcoManagerProERP() {
 
               <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "preparation", "confirmée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                  <button disabled={selectedIds.length === 0} onClick={() => transitionMany(selectedOrdersObjects, "preparation", "Confirmée")} className="bg-white disabled:opacity-40 hover:bg-emerald-50 text-emerald-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Confirmer ({selectedIds.length})
                   </button>
                   <button disabled={selectedIds.length === 0} onClick={() => { setDispatchTargets(selectedOrdersObjects); setSelectedCourierId(couriers[0]?.id || ""); }} className="bg-white disabled:opacity-40 hover:bg-indigo-50 text-slate-700 border border-slate-300 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
@@ -1089,7 +1245,7 @@ export default function EcoManagerProERP() {
                         <th className="p-2.5">Wilaya</th>
                         <th className="p-2.5">Commune</th>
                         <th className="p-2.5">Produits & COD</th>
-                        <th className="p-2.5">Statut</th>
+                        <th className="p-2.5">Statut & Opérateur</th>
                         <th className="p-2.5">Livreur</th>
                         <th className="p-2.5 text-center w-44">Actions</th>
                       </tr>
@@ -1181,7 +1337,7 @@ export default function EcoManagerProERP() {
                                 </td>
                                 <td className="p-2.5 whitespace-nowrap">
                                   <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${pill.cls}`}>{pill.label}</span>
-                                  <div className="text-[10px] text-slate-500 mt-0.5">{order.sub_status}</div>
+                                  <div className="text-[10px] font-semibold text-slate-600 mt-0.5">{order.sub_status}</div>
                                 </td>
                                 <td className="p-2.5 whitespace-nowrap">{order.couriers ? <span className="font-bold">{order.couriers.name}</span> : <span className="text-slate-400 italic">Non assigné</span>}</td>
                                 <td className="p-2">
@@ -1190,7 +1346,7 @@ export default function EcoManagerProERP() {
                                       Étiquette <Printer className="w-3 h-3" />
                                     </button>
                                     {(order.status === "nouvelle" || order.status === "confirmation") && (
-                                      <button onClick={() => transitionMany([order], "preparation", "confirmée")} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Confirmer</button>
+                                      <button onClick={() => transitionMany([order], "preparation", "Confirmée")} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Confirmer</button>
                                     )}
                                     {order.status === "preparation" && (
                                       <button onClick={() => { setDispatchTargets([order]); setSelectedCourierId(couriers[0]?.id || ""); }} className="w-full bg-emerald-600 text-white py-1 px-2 rounded text-[11px] font-bold">Expédier</button>
@@ -1343,7 +1499,7 @@ export default function EcoManagerProERP() {
                 </div>
               </div>
 
-              {/* Barre de Scan QR (Douchette USB ou Caméra iPhone/Android jsQR) */}
+              {/* Barre de Scan QR avec Bip sonore et Caméra iPhone/Android */}
               <div className="bg-white border border-teal-200 rounded-xl p-4 space-y-3 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
@@ -1351,8 +1507,8 @@ export default function EcoManagerProERP() {
                       <ScanLine className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-xs font-bold text-slate-900">Sortie de Stock par Scan QR (iPhone / Android / Douchette)</h3>
-                      <p className="text-[11px] text-slate-500">Scannez l&apos;étiquette collée sur le produit sortant pour déduire -1 et enregistrer l&apos;opération.</p>
+                      <h3 className="text-xs font-bold text-slate-900">Sortie de Stock par Scan QR (Bip sonore + Caméra Téléphone)</h3>
+                      <p className="text-[11px] text-slate-500">Scannez l&apos;étiquette collée sur le produit sortant pour déduire -1 avec confirmation sonore.</p>
                     </div>
                   </div>
 
@@ -1383,7 +1539,7 @@ export default function EcoManagerProERP() {
                 {cameraOpen && (
                   <div className="bg-slate-950 rounded-xl p-3 flex flex-col items-center gap-2">
                     <video ref={videoRef} className="w-full max-w-sm rounded-lg border-2 border-emerald-400" playsInline muted />
-                    <p className="text-[11px] text-emerald-300">Placez le QR code du produit devant la caméra arrière (Safari iPhone & Chrome Android)...</p>
+                    <p className="text-[11px] text-emerald-300">Placez le QR code du produit devant la caméra arrière...</p>
                   </div>
                 )}
 
@@ -1477,7 +1633,7 @@ export default function EcoManagerProERP() {
                     <thead className="bg-slate-100 text-[11px] uppercase text-slate-600 sticky top-0">
                       <tr>
                         <th className="p-2.5">Date & Heure</th>
-                        <th className="p-2.5">Personne / Rôle</th>
+                        <th className="p-2.5">Employé / Poste</th>
                         <th className="p-2.5">Étape / Mouvement</th>
                         <th className="p-2.5">SKU & Produit</th>
                         <th className="p-2.5 text-center">Qté</th>
@@ -1555,7 +1711,7 @@ export default function EcoManagerProERP() {
                           body: JSON.stringify({ customer_name: "Client Test Web", customer_phone: "0770 72 22 11", wilaya_code: 16, commune: "Ain Naadja", address: "Gué de Constantine", sku: variants[0]?.sku || "MAT-160-ORTHO", quantity: 1 }),
                         });
                         const data = await res.json();
-                        if (data.success) { alert(`Commande injectée : ${data.reference}`); setActiveTab("orders"); await loadAll(); }
+                        if (data.success) { alert(`Commande injectée : ${data.reference}`); setActiveTab("orders"); await loadAll(true); }
                         else alert("Erreur : " + data.error);
                       } finally { setWebhookTestLoading(false); }
                     }}
@@ -1620,13 +1776,11 @@ export default function EcoManagerProERP() {
         handleUpdateVariant={handleUpdateVariant}
         printDoc={printDoc}
         setPrintDoc={setPrintDoc}
-        pinPrompt={pinPrompt}
-        setPinPrompt={setPinPrompt}
-        onVerifyPin={handleVerifyPin}
-        showPinSettings={showPinSettings}
-        setShowPinSettings={setShowPinSettings}
-        rolePins={rolePins}
-        setRolePins={setRolePins}
+        showStaffModal={showStaffModal}
+        setShowStaffModal={setShowStaffModal}
+        staffList={staffList}
+        onCreateStaff={handleCreateStaff}
+        onDeleteStaff={handleDeleteStaff}
       />
     </div>
   );
