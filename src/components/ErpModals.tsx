@@ -18,9 +18,9 @@ export interface WarrantyTemplate {
 
 const DEFAULT_WARRANTY: WarrantyTemplate = {
   headerBrand: "Lina literie",
-  title: "Attestation de Garantie",
+  title: "ATTESTATION DE GARANTIE",
   subtitle: "Garantie de Qualité Lina Literie – Matelas Orthopédique (D30)",
-  duration: "10 ans",
+  duration: "10 ANS",
   bodyText: `Chez Lina Literie, nous garantissons la qualité exceptionnelle de nos matelas orthopédiques (D30) pour une durée de 10 ans à compter de la date de livraison. Cette garantie couvre les défauts de fabrication, les matériaux défectueux ainsi que les altérations prématurées des propriétés structurelles du matelas.
 
 Elle s'applique exclusivement aux produits Lina Literie achetés directement auprès de notre maison mère, de nos revendeurs agréés, ou via notre site officiel.
@@ -32,43 +32,36 @@ Exclusions de garantie : cette garantie ne couvre pas les dommages causés par u
 Pour maintenir la validité de la garantie, veuillez suivre attentivement les instructions d'entretien fournies. Les matelas doivent être utilisés avec un sommier approprié et protégés par une housse adéquate.
 
 Lina Literie s'engage à traiter toute réclamation dans les meilleurs délais conformément aux conditions énoncées. Nous espérons que vous apprécierez nos produits et vous offrons un sommeil de qualité pour de nombreuses années à venir.`,
-  footerDisclaimer: "Le client assume l'entière responsabilité des erreurs de dimensions communiquées",
+  footerDisclaimer: "Le client assume l'entière responsabilité des erreurs de dimensions communiquées.",
 };
 
-// Cachet circulaire officiel Lina Literie (reproduit fidèlement d'après le tampon)
 function OfficialStamp({ dateStr }: { dateStr?: string }) {
   return (
     <div className="inline-flex flex-col items-center select-none">
-      <svg width="175" height="175" viewBox="0 0 220 220" className="text-[#1d3587]">
+      <svg width="165" height="165" viewBox="0 0 220 220" className="text-[#1d3587]">
         <defs>
           <path id="topArc" d="M 28,110 A 82,82 0 1,1 192,110" />
           <path id="bottomArc" d="M 192,110 A 82,82 0 1,1 28,110" />
         </defs>
-        {/* Double cercle extérieur */}
         <circle cx="110" cy="110" r="102" fill="none" stroke="currentColor" strokeWidth="3.5" />
         <circle cx="110" cy="110" r="95" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        {/* Cercle intérieur */}
         <circle cx="110" cy="110" r="68" fill="none" stroke="currentColor" strokeWidth="1.5" />
 
-        {/* Texte circulaire haut */}
         <text fill="currentColor" fontSize="18" fontWeight="900" letterSpacing="4">
           <textPath href="#topArc" startOffset="50%" textAnchor="middle">
             LINA LITERIE
           </textPath>
         </text>
 
-        {/* Étoiles latérales */}
         <text x="24" y="116" fill="currentColor" fontSize="16" fontWeight="bold">★</text>
         <text x="182" y="116" fill="currentColor" fontSize="16" fontWeight="bold">★</text>
 
-        {/* Texte circulaire bas */}
         <text fill="currentColor" fontSize="15.5" fontWeight="800" letterSpacing="2.5">
           <textPath href="#bottomArc" startOffset="50%" textAnchor="middle">
             KADRI Mustapha
           </textPath>
         </text>
 
-        {/* Mentions centrales */}
         <g transform="rotate(-14 110 110)" textAnchor="middle" fill="currentColor" fontWeight="700">
           <text x="110" y="74" fontSize="10.5">Cité</text>
           <text x="110" y="87" fontSize="10">Résidentielle Urbaine</text>
@@ -79,7 +72,6 @@ function OfficialStamp({ dateStr }: { dateStr?: string }) {
           <text x="110" y="152" fontSize="9.2" fontWeight="800">R.C N° : 16/00-5924766 A 26</text>
         </g>
 
-        {/* Paraphe manuscrit stylisé */}
         <path
           d="M 88,42 C 95,85 115,135 104,178 C 98,155 122,102 132,78"
           fill="none"
@@ -227,7 +219,6 @@ export function ErpModals({
 
   return (
     <>
-      {/* Modale Admin : Gestion des Employés & Codes PIN individuels */}
       {showStaffModal && (
         <div className="no-print fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-xl max-w-xl w-full p-6 space-y-4 shadow-xl">
@@ -776,14 +767,14 @@ export function ErpModals({
       )}
 
       {printDoc && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-2 sm:p-4 z-50 overflow-auto">
-          <div className="bg-white rounded-xl max-w-4xl w-full p-4 sm:p-6 space-y-4 max-h-[94vh] overflow-y-auto">
+        <div className="print-modal-wrapper fixed inset-0 bg-black/60 flex items-center justify-center p-2 sm:p-4 z-50 overflow-auto">
+          <div className="print-modal-card bg-white rounded-xl max-w-4xl w-full p-4 sm:p-6 space-y-4 max-h-[94vh] overflow-y-auto">
             <div className="no-print flex flex-wrap justify-between items-center gap-2 border-b pb-3">
               <h3 className="font-bold text-sm sm:text-base">
                 {printDoc.type === "product_qr"
                   ? `Étiquettes Thermiques QR (${printDoc.items?.length || 0})`
                   : printDoc.type === "bl"
-                  ? "Bon de Livraison + Attestation de Garantie (A4)"
+                  ? "Page 1 : Bon de Livraison A4 • Page 2 : Attestation de Garantie A4"
                   : "Aperçu avant impression"}
               </h3>
 
@@ -815,12 +806,11 @@ export function ErpModals({
                   </button>
                 )}
 
-                <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-1.5 rounded-lg text-xs font-bold">Imprimer A4</button>
+                <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-1.5 rounded-lg text-xs font-bold">Imprimer (2 Pages A4)</button>
                 <button onClick={() => setPrintDoc(null)} className="border px-3 py-1.5 rounded-lg text-xs">Fermer</button>
               </div>
             </div>
 
-            {/* ÉDITEUR PERSONNALISABLE DE L'ATTESTATION DE GARANTIE */}
             {printDoc.type === "bl" && editingWarranty && (
               <div className="no-print bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
@@ -939,165 +929,199 @@ export function ErpModals({
             )}
 
             {/* ========================================================================== */}
-            {/* PAGE 1 A4 : BON DE LIVRAISON (MODÈLE OFFICIEL LINA LITERIE)                */}
-            {/* PAGE 2 A4 : ATTESTATION DE GARANTIE NOMINATIVE (MODÈLE OFFICIEL)           */}
+            {/* FEUILLE 1 A4 : BON DE LIVRAISON BIEN ENCADRÉ                               */}
+            {/* FEUILLE 2 A4 : ATTESTATION DE GARANTIE BIEN ENCADRÉE                       */}
             {/* ========================================================================== */}
             {printDoc.type === "bl" && printDoc.order && (
-              <div className="space-y-10 text-black font-sans">
-                {/* --- PAGE 1 : BON DE LIVRAISON --- */}
-                <div className="border border-slate-300 p-7 sm:p-9 bg-white space-y-6">
-                  {/* En-tête : Bloc client à gauche | Logo + Référence + QR + Date à droite */}
-                  <div className="flex justify-between items-start gap-6">
-                    <div className="space-y-1.5 text-xs leading-relaxed">
-                      <p className="text-sm">
-                        <strong>Client :</strong> <span className="font-bold uppercase">{printDoc.order.customer_name}</span>
-                      </p>
-                      <p>
-                        <strong>Téléphone :</strong> <span className="font-mono">{printDoc.order.customer_phone}</span>
-                      </p>
-                      <p>
-                        <strong>Adresse :</strong> {printDoc.order.address}
-                      </p>
-                      <p>
-                        <strong>Commune :</strong> {printDoc.order.commune}
-                      </p>
-                      {printDoc.order.remarque && (
-                        <p className="pt-1">
-                          <strong>Remarque :</strong> {printDoc.order.remarque}
-                        </p>
-                      )}
-                    </div>
+              <div className="space-y-8 text-black font-sans">
+                {/* --- PAGE 1 A4 : BON DE LIVRAISON --- */}
+                <div className="a4-sheet border-[3px] border-[#134E4A] p-1.5 bg-white flex flex-col justify-between">
+                  <div className="border border-slate-800 p-6 sm:p-8 flex-1 flex flex-col justify-between space-y-5">
+                    <div className="space-y-5">
+                      {/* Bandeau titre */}
+                      <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 gap-4">
+                        <div className="space-y-1">
+                          <BrandLogo variant="dark" className="h-11 w-auto" />
+                          <p className="text-xs font-extrabold text-[#134E4A] uppercase pt-1">
+                            Fabrication &amp; Vente de Literie • Alger
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Cité Résidentielle Urbaine Sect. N°07 Ain Naadja, Local N°04, Gué de Constantine
+                          </p>
+                          <p className="text-[11px] font-bold text-slate-800">Service Client : 0770 72 22 11</p>
+                        </div>
 
-                    <div className="text-right space-y-1 shrink-0">
-                      <div className="flex justify-end">
-                        <BrandLogo variant="dark" className="h-10 w-auto" />
+                        <div className="text-right space-y-1 shrink-0 border-2 border-slate-900 rounded-lg px-3.5 py-2 bg-slate-50">
+                          <h2 className="text-base font-black uppercase text-[#134E4A]">BON DE LIVRAISON</h2>
+                          <p className="text-xs font-mono font-extrabold text-slate-900">N° {printDoc.order.reference}</p>
+                          <p className="text-[11px] font-semibold">
+                            Date : {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")}
+                          </p>
+                          <div className="flex justify-end pt-1">
+                            <QRCodeSVG value={printDoc.order.reference} size={58} />
+                          </div>
+                        </div>
                       </div>
-                      <p className="text-xs font-mono font-bold pt-1">{printDoc.order.reference}</p>
-                      <div className="flex justify-end py-1">
-                        <QRCodeSVG value={printDoc.order.reference} size={74} />
-                      </div>
-                      <p className="text-xs">
-                        <strong>Date :</strong> {new Date(printDoc.order.created_at || Date.now()).toISOString().slice(0, 10)}
-                      </p>
-                    </div>
-                  </div>
 
-                  {/* Tableau Produits (SKU | Produit | Option | Quantité | Prix | Total) */}
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="border-y-2 border-slate-900 font-bold text-slate-900">
-                        <th className="py-2 px-2 text-left">SKU</th>
-                        <th className="py-2 px-2 text-left">Produit</th>
-                        <th className="py-2 px-2 text-left">Option</th>
-                        <th className="py-2 px-2 text-center">Quantité</th>
-                        <th className="py-2 px-2 text-right">Prix</th>
-                        <th className="py-2 px-2 text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {printDoc.order.order_items?.map((it: any) => {
-                        const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
-                        const unitP = isGift ? 0 : Number(it.unit_price || 0);
-                        const rowTotal = unitP * Number(it.quantity || 1);
-                        return (
-                          <tr key={it.id}>
-                            <td className="py-2.5 px-2 font-mono">{it.product_variants?.sku || "-"}</td>
-                            <td className="py-2.5 px-2 font-semibold">
-                              {it.product_variants?.products?.name_fr}{" "}
-                              {isGift && <span className="text-[10px] font-bold text-amber-800">[Cadeau]</span>}
-                            </td>
-                            <td className="py-2.5 px-2">{it.product_variants?.label_fr || ""}</td>
-                            <td className="py-2.5 px-2 text-center">{it.quantity}</td>
-                            <td className="py-2.5 px-2 text-right">{unitP}</td>
-                            <td className="py-2.5 px-2 text-right font-semibold">{rowTotal}</td>
+                      {/* Cadre Acheteur & Livraison */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-2 border-slate-800 rounded-lg p-3.5 bg-slate-50/70 text-xs">
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-black uppercase text-[#134E4A] border-b border-slate-300 pb-0.5">
+                            Informations Client / Acheteur
+                          </p>
+                          <p className="text-sm font-black uppercase text-slate-900">{printDoc.order.customer_name}</p>
+                          <p><strong>Téléphone :</strong> <span className="font-mono font-bold">{printDoc.order.customer_phone}</span></p>
+                          <p><strong>Wilaya :</strong> {printDoc.order.wilaya_code} - {printDoc.order.wilayas?.name_fr || ""}</p>
+                          <p><strong>Commune :</strong> {printDoc.order.commune}</p>
+                          <p><strong>Adresse :</strong> {printDoc.order.address}</p>
+                        </div>
+
+                        <div className="space-y-1 sm:border-l sm:pl-4 border-slate-300">
+                          <p className="text-[10px] font-black uppercase text-[#134E4A] border-b border-slate-300 pb-0.5">
+                            Détails de Livraison
+                          </p>
+                          <p><strong>Méthode :</strong> {printDoc.order.delivery_mode === "stop_desk" ? "Stop-Desk (Bureau)" : "Livraison à domicile"}</p>
+                          <p><strong>Livreur / Société :</strong> {printDoc.order.couriers?.name || "Lina Literie"}</p>
+                          <p><strong>Garantie :</strong> Attestation jointe en Page 2 ({warrantyTpl.duration})</p>
+                          {printDoc.order.remarque && (
+                            <p className="pt-1 text-rose-900 font-semibold">
+                              <strong>Remarque :</strong> {printDoc.order.remarque}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Tableau Cadrillé des Articles */}
+                      <table className="w-full border-collapse border-2 border-slate-900 text-xs">
+                        <thead>
+                          <tr className="bg-[#134E4A] text-white uppercase font-bold">
+                            <th className="border border-slate-900 py-2 px-2.5 text-left">SKU</th>
+                            <th className="border border-slate-900 py-2 px-2.5 text-left">Produit</th>
+                            <th className="border border-slate-900 py-2 px-2.5 text-left">Option / Dim.</th>
+                            <th className="border border-slate-900 py-2 px-2 text-center">Qté</th>
+                            <th className="border border-slate-900 py-2 px-2.5 text-right">Prix Unit.</th>
+                            <th className="border border-slate-900 py-2 px-2.5 text-right">Total</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-
-                  {/* Pied de page : Infos Service Client / Wilaya / Livreur à gauche | Totaux à droite */}
-                  <div className="border-t-2 border-slate-900 pt-4 flex flex-col sm:flex-row justify-between items-start gap-6 text-xs">
-                    <div className="space-y-1">
-                      <p><strong>Service Client :</strong> 0770722211</p>
-                      <p><strong>Wilaya :</strong> {printDoc.order.wilaya_code} - {printDoc.order.wilayas?.name_fr || ""}</p>
-                      <p><strong>Livreur :</strong> {printDoc.order.couriers?.name || "Lina Literie"}</p>
-                      <p><strong>Méthode :</strong> {printDoc.order.delivery_mode === "stop_desk" ? "Stop-Desk" : "Livraison à domicile"}</p>
+                        </thead>
+                        <tbody>
+                          {printDoc.order.order_items?.map((it: any) => {
+                            const isGift = it.item_type === "cadeau" || Number(it.unit_price) === 0;
+                            const unitP = isGift ? 0 : Number(it.unit_price || 0);
+                            const rowTotal = unitP * Number(it.quantity || 1);
+                            return (
+                              <tr key={it.id}>
+                                <td className="border border-slate-800 py-2 px-2.5 font-mono font-bold">{it.product_variants?.sku || "-"}</td>
+                                <td className="border border-slate-800 py-2 px-2.5 font-bold">
+                                  {it.product_variants?.products?.name_fr}{" "}
+                                  {isGift && <span className="text-[10px] font-extrabold bg-amber-200 px-1.5 py-0.5 rounded ml-1">[CADEAU]</span>}
+                                </td>
+                                <td className="border border-slate-800 py-2 px-2.5">{it.product_variants?.label_fr || "-"}</td>
+                                <td className="border border-slate-800 py-2 px-2 text-center font-bold">{it.quantity}</td>
+                                <td className="border border-slate-800 py-2 px-2.5 text-right">{unitP.toLocaleString()} DZD</td>
+                                <td className="border border-slate-800 py-2 px-2.5 text-right font-bold">{rowTotal.toLocaleString()} DZD</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
 
-                    <div className="w-full sm:w-64 space-y-1.5">
-                      <div className="flex justify-between py-1 border-b border-slate-200">
-                        <span className="font-bold">Sous total :</span>
-                        <span className="font-semibold">{Number(printDoc.order.subtotal_amount).toLocaleString()} DZD</span>
+                    {/* Bas de page 1 : Totaux encadrés + Signatures + Cachet */}
+                    <div className="space-y-4 pt-4">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                        <div className="border border-slate-400 rounded-lg p-3 text-xs w-full sm:w-64 h-28 flex flex-col justify-between bg-slate-50/50">
+                          <span className="font-bold uppercase text-[10px] text-slate-600">Signature &amp; Accord du Client</span>
+                          <span className="text-[10px] text-slate-500">Reçu conforme : {printDoc.order.customer_name}</span>
+                        </div>
+
+                        <div className="w-full sm:w-72 border-2 border-slate-900 rounded-lg overflow-hidden text-xs">
+                          <div className="flex justify-between px-3 py-1.5 border-b border-slate-300">
+                            <span className="font-bold">Sous total :</span>
+                            <span className="font-bold">{Number(printDoc.order.subtotal_amount).toLocaleString()} DZD</span>
+                          </div>
+                          <div className="flex justify-between px-3 py-1.5 border-b border-slate-300">
+                            <span className="font-bold">Livraison :</span>
+                            <span className="font-bold">{Number(printDoc.order.shipping_fee).toLocaleString()} DZD</span>
+                          </div>
+                          <div className="flex justify-between px-3 py-2 bg-[#134E4A] text-white text-sm font-black">
+                            <span>TOTAL À PAYER :</span>
+                            <span>{Number(printDoc.order.total_cod).toLocaleString()} DZD</span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex justify-between py-1 border-b border-slate-200">
-                        <span className="font-bold">Livraison :</span>
-                        <span className="font-semibold">{Number(printDoc.order.shipping_fee).toLocaleString()} DZD</span>
-                      </div>
-                      <div className="flex justify-between py-1.5 text-sm font-black">
-                        <span>Total :</span>
-                        <span>{Number(printDoc.order.total_cod).toLocaleString()} DZD</span>
+
+                      <div className="flex justify-between items-center border-t border-slate-300 pt-2">
+                        <span className="text-[10px] text-slate-500 font-semibold">Page 1 / 2 — Bon de Livraison Officiel Lina Literie</span>
+                        <OfficialStamp />
                       </div>
                     </div>
-                  </div>
-
-                  {/* Cachet officiel Lina Literie */}
-                  <div className="flex justify-end pt-2">
-                    <OfficialStamp />
                   </div>
                 </div>
 
-                {/* Saut de page A4 pour que l'Attestation de Garantie s'imprime sur sa propre feuille A4 */}
-                <div style={{ pageBreakBefore: "always" }} />
+                {/* --- PAGE 2 A4 : ATTESTATION DE GARANTIE SÉPARÉE & ENCADRÉE --- */}
+                <div className="a4-sheet border-[3px] border-[#134E4A] p-1.5 bg-white flex flex-col justify-between">
+                  <div className="border-2 border-slate-800 p-7 sm:p-10 flex-1 flex flex-col justify-between space-y-5">
+                    <div className="space-y-5">
+                      {/* En-tête encadré */}
+                      <div className="flex flex-col items-center text-center border-b-2 border-[#134E4A] pb-4 space-y-2">
+                        <BrandLogo variant="dark" className="h-14 w-auto" />
+                        <div className="bg-[#134E4A] text-white px-6 py-1.5 rounded-full mt-2">
+                          <h1 className="text-lg sm:text-xl font-black tracking-wider uppercase">{warrantyTpl.title}</h1>
+                        </div>
+                        <h2 className="text-sm sm:text-base font-extrabold text-slate-900">{warrantyTpl.subtitle}</h2>
+                      </div>
 
-                {/* --- PAGE 2 A4 : ATTESTATION DE GARANTIE OFFICIELLE --- */}
-                <div className="border border-slate-300 p-8 sm:p-12 bg-white space-y-6">
-                  {/* En-tête Lina Literie */}
-                  <div className="flex flex-col items-center text-center space-y-2 pb-2">
-                    <BrandLogo variant="dark" className="h-14 w-auto" />
-                    <h1 className="text-2xl font-black text-slate-900 pt-2">{warrantyTpl.title}</h1>
-                    <h2 className="text-base font-extrabold text-slate-800">{warrantyTpl.subtitle}</h2>
-                  </div>
+                      {/* Cadre nominatif Acheteur & Date */}
+                      <div className="border-2 border-[#134E4A] bg-teal-50/50 rounded-lg p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Attribuée à l&apos;acheteur</span>
+                          <span className="text-base font-black uppercase text-slate-950">{printDoc.order.customer_name}</span>
+                        </div>
+                        <div className="sm:text-right">
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Date de délivrance &amp; Réf. BL</span>
+                          <span className="text-sm font-black text-slate-950">
+                            {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")} • {printDoc.order.reference}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-2 border-t border-teal-200 pt-2">
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Produit(s) couvert(s) ({warrantyTpl.duration})</span>
+                          <span className="font-extrabold text-slate-900">
+                            {(printDoc.order.order_items || [])
+                              .map((it: any) => `${it.quantity}× ${it.product_variants?.products?.name_fr} (${it.product_variants?.label_fr})`)
+                              .join(" + ")}
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Corps officiel de la garantie */}
-                  <div className="space-y-3.5 text-[13px] leading-relaxed text-slate-900 text-justify whitespace-pre-line">
-                    {warrantyTpl.bodyText}
-                  </div>
-
-                  {/* Mention Produits acquis & Référence */}
-                  <div className="bg-slate-50 border border-slate-300 rounded-lg p-3 text-xs space-y-1">
-                    <p>
-                      <strong>Référence commande :</strong> <span className="font-mono font-bold">{printDoc.order.reference}</span> •{" "}
-                      <strong>Durée de garantie :</strong> <span className="font-bold text-[#134E4A]">{warrantyTpl.duration}</span>
-                    </p>
-                    <p>
-                      <strong>Article(s) garanti(s) :</strong>{" "}
-                      {(printDoc.order.order_items || [])
-                        .map((it: any) => `${it.quantity}× ${it.product_variants?.products?.name_fr} (${it.product_variants?.label_fr})`)
-                        .join(" + ")}
-                    </p>
-                  </div>
-
-                  {/* Clause de responsabilité dimensions */}
-                  <p className="text-xs font-extrabold text-slate-900 pt-1">
-                    {warrantyTpl.footerDisclaimer}
-                  </p>
-
-                  {/* Date + Attribution nominative à l'acheteur + Cachet officiel bleu */}
-                  <div className="pt-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6">
-                    <div className="space-y-2 text-sm">
-                      <p className="font-bold">
-                        Date : {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")}
-                      </p>
-                      <p className="font-extrabold text-base">
-                        Cette attestation est attribuée à <span className="uppercase underline">{printDoc.order.customer_name}</span>
-                      </p>
-                      <p className="text-xs text-slate-600">
-                        Tél : {printDoc.order.customer_phone} — {printDoc.order.commune}, {printDoc.order.wilayas?.name_fr || printDoc.order.wilaya_code}
-                      </p>
+                      {/* Corps officiel de la garantie */}
+                      <div className="space-y-3 text-[12.5px] leading-relaxed text-slate-900 text-justify whitespace-pre-line">
+                        {warrantyTpl.bodyText}
+                      </div>
                     </div>
 
-                    <OfficialStamp dateStr={new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")} />
+                    {/* Clause finale + Date + Cachet officiel */}
+                    <div className="space-y-4 pt-3 border-t-2 border-slate-800">
+                      <p className="text-xs font-black text-slate-900 bg-amber-50 border border-amber-300 rounded px-3 py-2 text-center">
+                        {warrantyTpl.footerDisclaimer}
+                      </p>
+
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                        <div className="space-y-1.5 text-xs">
+                          <p className="font-bold">
+                            Fait à Alger, le : {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")}
+                          </p>
+                          <p className="font-extrabold text-sm">
+                            Cette attestation est attribuée à <span className="uppercase underline">{printDoc.order.customer_name}</span>
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Tél : {printDoc.order.customer_phone} • {printDoc.order.commune}, {printDoc.order.wilayas?.name_fr || printDoc.order.wilaya_code}
+                          </p>
+                          <p className="text-[10px] text-slate-400 pt-2">Page 2 / 2 — Certificat de Garantie Officiel Lina Literie</p>
+                        </div>
+
+                        <OfficialStamp dateStr={new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")} />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
