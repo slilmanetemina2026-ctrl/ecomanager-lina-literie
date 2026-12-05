@@ -1479,6 +1479,64 @@ export default function EcoManagerProERP() {
                       className="w-full bg-white pl-8 pr-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
                     />
                   </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs shadow-sm mt-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Du (Date)</label>
+                    <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Au (Date)</label>
+                    <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Statut</label>
+                    <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setSelectedIds([]); }} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50 font-semibold">
+                      <option value="all">Tous ({counts.all})</option>
+                      <option value="nouvelle">Nouvelle ({counts.nouvelle})</option>
+                      <option value="confirmation">Confirmation ({counts.confirmation})</option>
+                      <option value="preparation">Préparation ({counts.preparation})</option>
+                      <option value="dispatch">En dispatch ({counts.dispatch})</option>
+                      <option value="en_livraison">En livraison ({counts.en_livraison})</option>
+                      <option value="livree">Livrée ({counts.livree})</option>
+                      <option value="retour">En retour ({counts.retour})</option>
+                      <option value="annulee">Annulée ({counts.annulee})</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Wilaya</label>
+                    <select value={colWilaya} onChange={(e) => setColWilaya(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50 font-semibold">
+                      <option value="">Toutes (58)</option>
+                      {wilayas.map((w) => (<option key={w.code} value={String(w.code)}>{w.code} - {w.name_fr}</option>))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Livraison</label>
+                    <select value={filterDeliveryMode} onChange={(e) => setFilterDeliveryMode(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50">
+                      <option value="">Domicile + Desk</option>
+                      <option value="domicile">À domicile</option>
+                      <option value="stop_desk">Stop-Desk</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Livreur / Sté</label>
+                    <select value={colCourier} onChange={(e) => setColCourier(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50">
+                      <option value="">Tous</option>
+                      {couriers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Confirmateur</label>
+                    <select value={filterConfirmateur} onChange={(e) => setFilterConfirmateur(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-slate-50">
+                      <option value="">Tous</option>
+                      {staffList.filter((s) => s.role === "confirmateur" || s.role === "admin").map((s) => (<option key={s.id} value={s.full_name}>{s.full_name}</option>))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col justify-end">
+                    <button type="button" onClick={() => { setFilterDateFrom(""); setFilterDateTo(""); setStatusFilter("all"); setColWilaya(""); setColCommune(""); setColCourier(""); setColRef(""); setColPhone(""); setFilterDeliveryMode(""); setFilterConfirmateur(""); setGlobalSearch(""); }} className="w-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg px-2 py-1 text-xs font-bold">
+                      Effacer ({filteredOrders.length})
+                    </button>
+                  </div>
+                </div>
 
                   {role === "admin" && (
                     <button
