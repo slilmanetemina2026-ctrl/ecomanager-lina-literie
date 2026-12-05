@@ -80,7 +80,7 @@ function OfficialStamp({ dateStr }: { dateStr?: string }) {
           strokeLinecap="round"
         />
       </svg>
-      {dateStr && <span className="text-[10px] font-mono text-slate-600 -mt-2">{dateStr}</span>}
+      {dateStr && <span className="text-[13px] font-bold font-mono text-slate-600 -mt-2">{dateStr}</span>}
     </div>
   );
 }
@@ -184,7 +184,7 @@ export function ErpModals({
       label: "50 × 30 mm (Petit rouleau)",
       boxCls: "w-[189px] min-h-[113px] p-1.5",
       qrSize: 54,
-      titleCls: "text-[9px] font-black leading-tight",
+      titleCls: "text-[12px] font-bold font-black leading-tight",
       subCls: "text-[8px] leading-tight",
       gridCls: "grid-cols-2 sm:grid-cols-3 gap-2 justify-items-center",
     },
@@ -192,8 +192,8 @@ export function ErpModals({
       label: "58 × 40 mm (Moyen rouleau)",
       boxCls: "w-[219px] min-h-[151px] p-2",
       qrSize: 76,
-      titleCls: "text-[11px] font-black leading-tight",
-      subCls: "text-[9px] leading-tight",
+      titleCls: "text-[14px] font-extrabold font-black leading-tight",
+      subCls: "text-[12px] font-bold leading-tight",
       gridCls: "grid-cols-2 sm:grid-cols-3 gap-3 justify-items-center",
     },
     "100x150": {
@@ -273,7 +273,7 @@ export function ErpModals({
 
             <div className="border rounded-lg overflow-hidden max-h-64 overflow-y-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-100 uppercase text-[10px]">
+                <thead className="bg-slate-100 uppercase text-[13px] font-bold">
                   <tr>
                     <th className="p-2.5">Employé</th>
                     <th className="p-2.5">Poste / Rôle</th>
@@ -451,7 +451,7 @@ export function ErpModals({
                         </select>
                       </div>
 
-                      <div className="col-span-2 sm:col-span-1 text-right text-[11px] font-bold whitespace-nowrap">
+                      <div className="col-span-2 sm:col-span-1 text-right text-[14px] font-extrabold font-bold whitespace-nowrap">
                         {isGift ? <span className="text-amber-700">0 DZD</span> : <span className="text-slate-700">{lineTotal.toLocaleString()}</span>}
                       </div>
 
@@ -477,14 +477,14 @@ export function ErpModals({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] font-semibold text-slate-600 block mb-1">Mode de livraison</label>
+                <label className="text-[14px] font-extrabold font-semibold text-slate-600 block mb-1">Mode de livraison</label>
                 <select value={newForm.delivery_mode} onChange={(e) => setNewForm({ ...newForm, delivery_mode: e.target.value })} className="w-full border rounded-lg p-2 text-sm">
                   <option value="domicile">Livraison à domicile</option>
                   <option value="stop_desk">Stop-Desk (Bureau)</option>
                 </select>
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-slate-600 block mb-1">Frais de livraison (DZD)</label>
+                <label className="text-[14px] font-extrabold font-semibold text-slate-600 block mb-1">Frais de livraison (DZD)</label>
                 <input type="number" min={0} value={newForm.shipping_fee} onChange={(e) => setNewForm({ ...newForm, shipping_fee: Number(e.target.value) })} className="w-full border rounded-lg p-2 text-sm" />
               </div>
             </div>
@@ -912,7 +912,7 @@ export function ErpModals({
                       <p><strong>Client :</strong> {ord.customer_name}</p>
                       <p className="text-base font-bold">Tél : {ord.customer_phone}</p>
                       <p className="text-xs">{ord.commune} — {ord.address}</p>
-                      <p className="text-[11px] pt-1 border-t border-dashed border-black">
+                      <p className="text-[14px] font-extrabold pt-1 border-t border-dashed border-black">
                         <strong>Colis :</strong>{" "}
                         {(ord.order_items || [])
                           .map((it: any) => `${it.quantity}x ${it.product_variants?.products?.name_fr || "Article"}${it.item_type === "cadeau" || Number(it.unit_price) === 0 ? " [CADEAU]" : ""}`)
@@ -945,16 +945,16 @@ export function ErpModals({
                           <p className="text-xs font-extrabold text-[#134E4A] uppercase pt-1">
                             Fabrication &amp; Vente de Literie • Alger
                           </p>
-                          <p className="text-[11px] text-slate-600">
+                          <p className="text-[14px] font-extrabold text-slate-600">
                             Cité Résidentielle Urbaine Sect. N°07 Ain Naadja, Local N°04, Gué de Constantine
                           </p>
-                          <p className="text-[11px] font-bold text-slate-800">Service Client : 0770 72 22 11</p>
+                          <p className="text-[14px] font-extrabold font-bold text-slate-800">Service Client : 0770 72 22 11</p>
                         </div>
 
                         <div className="text-right space-y-1 shrink-0 border-2 border-slate-900 rounded-lg px-3.5 py-2 bg-slate-50">
                           <h2 className="text-base font-black uppercase text-[#134E4A]">BON DE LIVRAISON</h2>
                           <p className="text-xs font-mono font-extrabold text-slate-900">N° {printDoc.order.reference}</p>
-                          <p className="text-[11px] font-semibold">
+                          <p className="text-[14px] font-extrabold font-semibold">
                             Date : {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")}
                           </p>
                           <div className="flex justify-end pt-1">
@@ -966,7 +966,7 @@ export function ErpModals({
                       {/* Cadre Acheteur & Livraison */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-2 border-slate-800 rounded-lg p-3.5 bg-slate-50/70 text-xs">
                         <div className="space-y-1">
-                          <p className="text-[10px] font-black uppercase text-[#134E4A] border-b border-slate-300 pb-0.5">
+                          <p className="text-[13px] font-bold font-black uppercase text-[#134E4A] border-b border-slate-300 pb-0.5">
                             Informations Client / Acheteur
                           </p>
                           <p className="text-sm font-black uppercase text-slate-900">{printDoc.order.customer_name}</p>
@@ -977,7 +977,7 @@ export function ErpModals({
                         </div>
 
                         <div className="space-y-1 sm:border-l sm:pl-4 border-slate-300">
-                          <p className="text-[10px] font-black uppercase text-[#134E4A] border-b border-slate-300 pb-0.5">
+                          <p className="text-[13px] font-bold font-black uppercase text-[#134E4A] border-b border-slate-300 pb-0.5">
                             Détails de Livraison
                           </p>
                           <p><strong>Méthode :</strong> {printDoc.order.delivery_mode === "stop_desk" ? "Stop-Desk (Bureau)" : "Livraison à domicile"}</p>
@@ -1013,7 +1013,7 @@ export function ErpModals({
                                 <td className="border border-slate-800 py-2 px-2.5 font-mono font-bold">{it.product_variants?.sku || "-"}</td>
                                 <td className="border border-slate-800 py-2 px-2.5 font-bold">
                                   {it.product_variants?.products?.name_fr}{" "}
-                                  {isGift && <span className="text-[10px] font-extrabold bg-amber-200 px-1.5 py-0.5 rounded ml-1">[CADEAU]</span>}
+                                  {isGift && <span className="text-[13px] font-bold font-extrabold bg-amber-200 px-1.5 py-0.5 rounded ml-1">[CADEAU]</span>}
                                 </td>
                                 <td className="border border-slate-800 py-2 px-2.5">{it.product_variants?.label_fr || "-"}</td>
                                 <td className="border border-slate-800 py-2 px-2 text-center font-bold">{it.quantity}</td>
@@ -1030,8 +1030,8 @@ export function ErpModals({
                     <div className="space-y-4 pt-4">
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
                         <div className="border border-slate-400 rounded-lg p-3 text-xs w-full sm:w-64 h-28 flex flex-col justify-between bg-slate-50/50">
-                          <span className="font-bold uppercase text-[10px] text-slate-600">Signature &amp; Accord du Client</span>
-                          <span className="text-[10px] text-slate-500">Reçu conforme : {printDoc.order.customer_name}</span>
+                          <span className="font-bold uppercase text-[13px] font-bold text-slate-600">Signature &amp; Accord du Client</span>
+                          <span className="text-[13px] font-bold text-slate-500">Reçu conforme : {printDoc.order.customer_name}</span>
                         </div>
 
                         <div className="w-full sm:w-72 border-2 border-slate-900 rounded-lg overflow-hidden text-xs">
@@ -1051,7 +1051,7 @@ export function ErpModals({
                       </div>
 
                       <div className="flex justify-between items-center border-t border-slate-300 pt-2">
-                        <span className="text-[10px] text-slate-500 font-semibold">Page 1 / 2 — Bon de Livraison Officiel Lina Literie</span>
+                        <span className="text-[13px] font-bold text-slate-500 font-semibold">Page 1 / 2 — Bon de Livraison Officiel Lina Literie</span>
                         <OfficialStamp />
                       </div>
                     </div>
@@ -1074,17 +1074,17 @@ export function ErpModals({
                       {/* Cadre nominatif Acheteur & Date */}
                       <div className="border-2 border-[#134E4A] bg-teal-50/50 rounded-lg p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div>
-                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Attribuée à l&apos;acheteur</span>
+                          <span className="text-[13px] font-bold font-bold uppercase text-slate-500 block">Attribuée à l&apos;acheteur</span>
                           <span className="text-base font-black uppercase text-slate-950">{printDoc.order.customer_name}</span>
                         </div>
                         <div className="sm:text-right">
-                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Date de délivrance &amp; Réf. BL</span>
+                          <span className="text-[13px] font-bold font-bold uppercase text-slate-500 block">Date de délivrance &amp; Réf. BL</span>
                           <span className="text-sm font-black text-slate-950">
                             {new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")} • {printDoc.order.reference}
                           </span>
                         </div>
                         <div className="sm:col-span-2 border-t border-teal-200 pt-2">
-                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Produit(s) couvert(s) ({warrantyTpl.duration})</span>
+                          <span className="text-[13px] font-bold font-bold uppercase text-slate-500 block">Produit(s) couvert(s) ({warrantyTpl.duration})</span>
                           <span className="font-extrabold text-slate-900">
                             {(printDoc.order.order_items || [])
                               .map((it: any) => `${it.quantity}× ${it.product_variants?.products?.name_fr} (${it.product_variants?.label_fr})`)
@@ -1113,10 +1113,10 @@ export function ErpModals({
                           <p className="font-extrabold text-sm">
                             Cette attestation est attribuée à <span className="uppercase underline">{printDoc.order.customer_name}</span>
                           </p>
-                          <p className="text-[11px] text-slate-600">
+                          <p className="text-[14px] font-extrabold text-slate-600">
                             Tél : {printDoc.order.customer_phone} • {printDoc.order.commune}, {printDoc.order.wilayas?.name_fr || printDoc.order.wilaya_code}
                           </p>
-                          <p className="text-[10px] text-slate-400 pt-2">Page 2 / 2 — Certificat de Garantie Officiel Lina Literie</p>
+                          <p className="text-[13px] font-bold text-slate-400 pt-2">Page 2 / 2 — Certificat de Garantie Officiel Lina Literie</p>
                         </div>
 
                         <OfficialStamp dateStr={new Date(printDoc.order.created_at || Date.now()).toLocaleDateString("fr-DZ")} />
@@ -1168,3 +1168,4 @@ export function ErpModals({
     </>
   );
 }
+

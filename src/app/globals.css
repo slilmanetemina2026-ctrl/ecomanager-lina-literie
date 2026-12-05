@@ -158,3 +158,27 @@ textarea {
     color: #000000 !important;
   }
 }
+
+/* === ecomanager-qr-thermal-print : Lisibilité maximale étiquettes QR & expédition === */
+@media print {
+  .qr-label-card,
+  .thermal-label,
+  [data-print-label="true"] {
+    border: 2px solid #000000 !important;
+    padding: 6px !important;
+  }
+
+  .qr-label-card *,
+  .thermal-label *,
+  [data-print-label="true"] * {
+    color: #000000 !important;
+    font-weight: 800 !important;
+  }
+
+  .qr-label-card .font-mono,
+  .thermal-label .font-mono {
+    font-size: 16px !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.04em !important;
+  }
+}
