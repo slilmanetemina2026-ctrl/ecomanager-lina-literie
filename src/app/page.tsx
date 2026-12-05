@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import jsQR from "jsqr";
@@ -123,6 +123,10 @@ export default function EcoManagerProERP() {
   const [colWilaya, setColWilaya] = useState("");
   const [colCommune, setColCommune] = useState("");
   const [colCourier, setColCourier] = useState("");
+  const [filterDateFrom, setFilterDateFrom] = useState("");
+  const [filterDateTo, setFilterDateTo] = useState("");
+  const [filterDeliveryMode, setFilterDeliveryMode] = useState("");
+  const [filterConfirmateur, setFilterConfirmateur] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
 
@@ -951,6 +955,10 @@ export default function EcoManagerProERP() {
       if (colWilaya && String(o.wilaya_code) !== colWilaya) return false;
       if (colCommune && !o.commune?.toLowerCase().includes(colCommune.toLowerCase())) return false;
       if (colCourier && o.courier_id !== colCourier) return false;
+      if (filterDeliveryMode && o.delivery_mode !== filterDeliveryMode) return false;
+      if (filterConfirmateur && o.assigned_confirmateur !== filterConfirmateur) return false;
+      if (filterDateFrom && new Date(o.created_at).toISOString().slice(0, 10) < filterDateFrom) return false;
+      if (filterDateTo && new Date(o.created_at).toISOString().slice(0, 10) > filterDateTo) return false;
       if (globalSearch.trim()) {
         const q = globalSearch.toLowerCase();
         return o.reference?.toLowerCase().includes(q) || o.customer_name?.toLowerCase().includes(q) || o.customer_phone?.includes(q);
