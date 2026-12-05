@@ -725,7 +725,7 @@ export default function EcoManagerProERP() {
         delivery_mode: newForm.delivery_mode,
         subtotal_amount: subtotal,
         shipping_fee: Number(newForm.shipping_fee),
-        status: "nouvelle",
+        status: role === "preparateur" ? "preparation" : "nouvelle",
         assigned_confirmateur: role === "confirmateur" ? currentUser?.full_name : null,
         sub_status: `Créée par ${currentUser?.full_name || "Admin"}`,
       })
@@ -739,7 +739,7 @@ export default function EcoManagerProERP() {
       order_id: order.id,
       order_reference: order.reference,
       action_label: "Création de la commande",
-      to_status: "Nouvelle",
+      to_status: role === "preparateur" ? "preparation" : "nouvelle",
       details: `Client: ${newForm.customer_name} • Articles: ${summaryLabels.join(", ")} • Total: ${subtotal + Number(newForm.shipping_fee)} DZD`,
     });
 
@@ -1428,7 +1428,7 @@ export default function EcoManagerProERP() {
           {activeTab === "orders" && (
             <>
               <div className="bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {(role === "admin" || role === "confirmateur") && (
+                {(role === "admin" || role === "confirmateur" || role === "preparateur") && (
                   <button
                     onClick={() => {
                       if (variants[0] && newForm.items.length === 0) {
@@ -2417,5 +2417,6 @@ export default function EcoManagerProERP() {
     </div>
   );
 }
+
 
 
