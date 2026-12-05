@@ -1792,6 +1792,7 @@ export default function EcoManagerProERP() {
                                 <td className="p-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">{order.reference}</td>
                                 <td className="p-2.5">
                                   <div className="font-bold text-slate-800">{order.customer_name}</div>
+                                  {order.remarque && <div className="mt-1 bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded text-[10px] font-semibold max-w-[220px]">📝 {order.remarque}</div>}
                                   <div className="flex items-center gap-1.5 mt-1">
                                     <span className="font-mono text-slate-600">{order.customer_phone}</span>
                                     <a href={`tel:${order.customer_phone}`} className="inline-flex items-center gap-0.5 bg-blue-600 text-white px-1.5 py-0.5 rounded text-[10px] font-bold"><PhoneCall className="w-2.5 h-2.5" /> Appel</a>
@@ -2416,4 +2417,5 @@ export default function EcoManagerProERP() {
     </div>
   );
 }
+
 
