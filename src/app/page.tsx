@@ -959,6 +959,10 @@ export default function EcoManagerProERP() {
       if (filterConfirmateur && o.assigned_confirmateur !== filterConfirmateur) return false;
       if (filterDateFrom && new Date(o.created_at).toISOString().slice(0, 10) < filterDateFrom) return false;
       if (filterDateTo && new Date(o.created_at).toISOString().slice(0, 10) > filterDateTo) return false;
+      if (filterDeliveryMode && o.delivery_mode !== filterDeliveryMode) return false;
+      if (filterConfirmateur && o.assigned_confirmateur !== filterConfirmateur) return false;
+      if (filterDateFrom && new Date(o.created_at).toISOString().slice(0, 10) < filterDateFrom) return false;
+      if (filterDateTo && new Date(o.created_at).toISOString().slice(0, 10) > filterDateTo) return false;
       if (globalSearch.trim()) {
         const q = globalSearch.toLowerCase();
         return o.reference?.toLowerCase().includes(q) || o.customer_name?.toLowerCase().includes(q) || o.customer_phone?.includes(q);
@@ -2354,3 +2358,4 @@ export default function EcoManagerProERP() {
     </div>
   );
 }
+
